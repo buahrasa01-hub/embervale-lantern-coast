@@ -1,0 +1,250 @@
+// Terrain painting and scatter. The ground is painted once onto an
+// offscreen canvas the size of the world; each frame blits the camera's
+// window of it, so hundreds of trees and flowers cost nothing per frame.
+
+import {
+  WORLD_W, WORLD_H, LANDMARKS, ROUTES, HOUSES, landmark, makeRng, dist,
+} from "./config.js";
+
+const rng = makeRng(20261224);
+
+function blob(ctx, x, y, r, color, squash = 0.72) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, r, r * squash, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function paintGround(ctx) {
+  const base = ctx.createLinearGradient(0, 0, WORLD_W, WORLD_H);
+  base.addColorStop(0, "#7fae57");
+  base.addColorStop(0.45, "#6f9e4e");
+  base.addColorStop(0.75, "#87a856");
+  base.addColorStop(1, "#5f8f4c");
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+  // Meadow patches in a dozen greens and golds.
+  const patchColors = ["#86b45e", "#749f4f", "#93b968", "#6b964a", "#a3b95f", "#7da653"];
+  for (let i = 0; i < 340; i++) {
+    const x = rng() * WORLD_W;
+    const y = rng() * WORLD_H;
+    blob(ctx, x, y, 60 + rng() * 190, patchColors[i % patchColors.length]);
+  }
+
+  // Highland shelf under the shrine and cave, paler and rockier.
+  for (let i = 0; i < 90; i++) {
+    const x = 1950 + rng() * 1350;
+    const y = rng() * 1050;
+    blob(ctx, x, y, 70 + rng() * 170, i % 2 ? "#9aa06b" : "#8b9663");
+  }
+
+  // Crystal flats near the cave: violet-tinted ground.
+  for (let i = 0; i < 46; i++) {
+    const x = 2580 + rng() * 760;
+    const y = 240 + rng() * 640;
+    blob(ctx, x, y, 46 + rng() * 120, i % 2 ? "#8f9a72" : "#7e8f74");
+  }
+
+  // Sandy shore along the southern and eastern sea.
+  ctx.fillStyle = "#e3cd96";
+  ctx.beginPath();
+  ctx.moveTo(0, WORLD_H);
+  ctx.lineTo(0, 2260);
+  for (let x = 0; x <= WORLD_W; x += 170) {
+    ctx.lineTo(x, 2240 + Math.sin(x * 0.004) * 55 + rng() * 24);
+  }
+  ctx.lineTo(WORLD_W, WORLD_H);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(WORLD_W, 900);
+  for (let y = 900; y <= WORLD_H; y += 170) {
+    ctx.lineTo(3180 + Math.sin(y * 0.005) * 60 + rng() * 22, y);
+  }
+  ctx.lineTo(WORLD_W, WORLD_H);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function paintWater(ctx) {
+  // The sea.
+  const sea = ctx.createLinearGradient(0, 2180, 0, WORLD_H);
+  sea.addColorStop(0, "#4d94b8");
+  sea.addColorStop(1, "#2f6d96");
+  ctx.fillStyle = sea;
+  ctx.beginPath();
+  ctx.moveTo(0, WORLD_H);
+  ctx.lineTo(0, 2330);
+  for (let x = 0; x <= WORLD_W; x += 170) {
+    ctx.lineTo(x, 2310 + Math.sin(x * 0.004) * 50);
+  }
+  ctx.lineTo(WORLD_W, WORLD_H);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(WORLD_W, 980);
+  for (let y = 980; y <= WORLD_H; y += 170) {
+    ctx.lineTo(3250 + Math.sin(y * 0.005) * 55, y);
+  }
+  ctx.lineTo(WORLD_W, WORLD_H);
+  ctx.closePath();
+  ctx.fill();
+
+  // Mirror Lake with a pale rim.
+  const lake = landmark("lake");
+  blob(ctx, lake.x, lake.y, 330, "#e3cd96", 0.62);
+  const lakeGrad = ctx.createRadialGradient(lake.x, lake.y, 40, lake.x, lake.y, 310);
+  lakeGrad.addColorStop(0, "#7fc3d9");
+  lakeGrad.addColorStop(1, "#478fb5");
+  ctx.fillStyle = lakeGrad;
+  ctx.beginPath();
+  ctx.ellipse(lake.x, lake.y, 305, 190, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // A river wandering from the highlands down to the lake.
+  ctx.strokeStyle = "#5ea6c4";
+  ctx.lineWidth = 34;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(2520, 980);
+  ctx.bezierCurveTo(2250, 1180, 2150, 1320, 1980, 1520);
+  ctx.bezierCurveTo(1900, 1610, 1830, 1660, lake.x + 120, lake.y - 60);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.35)";
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(2520, 972);
+  ctx.bezierCurveTo(2250, 1172, 2150, 1312, 1980, 1512);
+  ctx.stroke();
+}
+
+function paintRoads(ctx) {
+  for (const [a, b] of ROUTES) {
+    const A = landmark(a);
+    const B = landmark(b);
+    const mx = (A.x + B.x) / 2 + (rng() - 0.5) * 160;
+    const my = (A.y + B.y) / 2 + (rng() - 0.5) * 160;
+    ctx.strokeStyle = "#c9b183";
+    ctx.lineWidth = 30;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(A.x, A.y);
+    ctx.quadraticCurveTo(mx, my, B.x, B.y);
+    ctx.stroke();
+    ctx.strokeStyle = "#dcc49a";
+    ctx.lineWidth = 20;
+    ctx.beginPath();
+    ctx.moveTo(A.x, A.y);
+    ctx.quadraticCurveTo(mx, my, B.x, B.y);
+    ctx.stroke();
+  }
+  // Village plaza.
+  const v = landmark("village");
+  blob(ctx, v.x, v.y, 190, "#d8c096", 0.8);
+  blob(ctx, v.x, v.y, 120, "#e2cda4", 0.8);
+}
+
+function paintDetail(ctx) {
+  // Grass tufts and wildflowers, thousands of two-stroke marks.
+  const flowerColors = ["#f2d06b", "#e88bb0", "#ffffff", "#b48ce0", "#f29a5b"];
+  for (let i = 0; i < 5200; i++) {
+    const x = rng() * WORLD_W;
+    const y = rng() * WORLD_H;
+    ctx.strokeStyle = i % 3 ? "#5d8a43" : "#6f9e4e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 3, y - 8 - rng() * 6);
+    ctx.moveTo(x + 3, y);
+    ctx.lineTo(x + 6, y - 7 - rng() * 6);
+    ctx.stroke();
+    if (i % 7 === 0) {
+      ctx.fillStyle = flowerColors[i % flowerColors.length];
+      ctx.beginPath();
+      ctx.arc(x, y - 9, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+export function paintTerrain() {
+  const c = document.createElement("canvas");
+  c.width = WORLD_W;
+  c.height = WORLD_H;
+  const ctx = c.getContext("2d");
+  paintGround(ctx);
+  paintWater(ctx);
+  paintRoads(ctx);
+  paintDetail(ctx);
+  return c;
+}
+
+// Scatter that actors walk among. Kept clear of houses, roads' hubs and water.
+function clearOf(x, y) {
+  if (y > 2220 || x > 3160) return false; // sea and shore
+  const lake = landmark("lake");
+  if (dist(x, y, lake.x, lake.y) < 360) return false;
+  for (const h of HOUSES) {
+    if (x > h.x - 70 && x < h.x + h.w + 70 && y > h.y - 60 && y < h.y + h.h + 80) return false;
+  }
+  for (const l of LANDMARKS) {
+    if (dist(x, y, l.x, l.y) < 120) return false;
+  }
+  return true;
+}
+
+export function scatter() {
+  const trees = [];
+  let guard = 0;
+  while (trees.length < 520 && guard++ < 6000) {
+    const x = 60 + rng() * (WORLD_W - 120);
+    const y = 80 + rng() * (WORLD_H - 160);
+    if (!clearOf(x, y)) continue;
+    const pine = y < 1000 || x > 2400;
+    trees.push({ x, y, r: 26 + rng() * 22, pine, hue: rng() });
+  }
+  const rocks = [];
+  guard = 0;
+  while (rocks.length < 130 && guard++ < 2000) {
+    const x = 60 + rng() * (WORLD_W - 120);
+    const y = 80 + rng() * (WORLD_H - 160);
+    if (!clearOf(x, y)) continue;
+    rocks.push({ x, y, r: 12 + rng() * 22, seed: rng() * 10 });
+  }
+  const crystals = [];
+  const cave = landmark("cave");
+  for (let i = 0; i < 26; i++) {
+    crystals.push({
+      x: cave.x + (rng() - 0.5) * 620,
+      y: cave.y + (rng() - 0.5) * 460,
+      s: 14 + rng() * 26,
+    });
+  }
+  return { trees, rocks, crystals };
+}
+
+// Pickups the quests count: sunherbs in the grove, crystals on the lake shore.
+export function makePickups() {
+  const pickups = [];
+  const grove = landmark("grove");
+  for (let i = 0; i < 14; i++) {
+    pickups.push({
+      kind: "herb",
+      x: grove.x + (rng() - 0.5) * 560,
+      y: grove.y + (rng() - 0.5) * 420,
+      taken: false,
+    });
+  }
+  const lake = landmark("lake");
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + rng() * 0.3;
+    pickups.push({
+      kind: "crystal",
+      x: lake.x + Math.cos(a) * 345,
+      y: lake.y + Math.sin(a) * 225,
+      taken: false,
+    });
+  }
+  return pickups;
+}

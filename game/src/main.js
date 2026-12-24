@@ -1,0 +1,643 @@
+// Embervale — The Lantern Coast: game state, input, combat and quests.
+// The world itself lives in config.js / world.js; drawing in render.js.
+
+import {
+  VIEW_W, VIEW_H, WORLD_W, WORLD_H, NPCS, QUESTS, ENEMY_TYPES, SPAWNS,
+  SHRINE_LANTERNS, BOSS_SPAWN, HOUSES, landmark, makeRng, clamp, dist,
+} from "./config.js";
+import { paintTerrain, scatter, makePickups } from "./world.js";
+import {
+  drawHouse, drawWindmill, drawLighthouse, drawShrine, drawCave, drawTree,
+  drawRock, drawCrystal, drawPickup, drawPlayer, drawNpc, drawEnemy,
+  drawAmbient, drawHud, drawFullMap, drawTitle, drawVignette,
+} from "./render.js";
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const rng = makeRng(987654321);
+
+const terrain = paintTerrain();
+const scenery = scatter();
+
+const state = {
+  mode: "title", // title | play
+  t: 0,
+  paused: false,
+  showMap: false,
+  questIndex: 0,
+  questCount: 0,
+  lit: [false, false, false],
+  toast: "",
+  toastT: 0,
+  dialogue: null,
+  dialogueStep: 0,
+  particles: [],
+  floaters: [],
+  pickups: makePickups(),
+  enemies: [],
+  player: {
+    x: 620, y: 1560, hp: 100, maxHp: 100, level: 1, xp: 0, xpNext: 60,
+    coins: 12, herbs: 0, crystals: 0, potions: 2,
+    aim: 0, swingT: 0, swingCd: 0, hurtT: 0, moving: false, face: 1,
+  },
+};
+
+Object.defineProperty(state, "quest", { get: () => QUESTS[state.questIndex] });
+
+function spawnEnemies() {
+  state.enemies = [];
+  let seed = 1;
+  for (const [kind, where, count, spread] of SPAWNS) {
+    const c = landmark(where);
+    for (let i = 0; i < count; i++) {
+      const x = clamp(c.x + (rng() - 0.5) * spread * 2, 80, WORLD_W - 80);
+      const y = clamp(c.y + (rng() - 0.5) * spread * 1.5, 80, WORLD_H - 200);
+      const base = ENEMY_TYPES[kind];
+      state.enemies.push({
+        kind, x, y, homeX: x, homeY: y,
+        hp: base.hp, maxHp: base.hp, radius: base.radius,
+        seed: seed++ * 1.37, flashT: 0, hitCd: 0, slamT: 0, slamCd: 0, face: 1,
+      });
+    }
+  }
+  const boss = ENEMY_TYPES.golem;
+  state.enemies.push({
+    kind: "golem", x: BOSS_SPAWN.x, y: BOSS_SPAWN.y,
+    homeX: BOSS_SPAWN.x, homeY: BOSS_SPAWN.y,
+    hp: boss.hp, maxHp: boss.hp, radius: boss.radius,
+    seed: 99, flashT: 0, hitCd: 0, slamT: 0, slamCd: 0, face: 1, awake: false,
+  });
+}
+spawnEnemies();
+
+// ---------- tiny synth: no audio files, just oscillators ----------
+let audio = null;
+function blip(freq, dur = 0.09, type = "sine", gain = 0.05) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator();
+    const g = audio.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(gain, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + dur);
+    o.connect(g).connect(audio.destination);
+    o.start();
+    o.stop(audio.currentTime + dur);
+  } catch { /* sound is a garnish, never a gate */ }
+}
+
+// ---------- input ----------
+const keys = new Set();
+const mouse = { x: VIEW_W / 2, y: VIEW_H / 2, down: false };
+
+function toCanvas(e) {
+  const r = canvas.getBoundingClientRect();
+  mouse.x = ((e.clientX - r.left) / r.width) * VIEW_W;
+  mouse.y = ((e.clientY - r.top) / r.height) * VIEW_H;
+}
+canvas.addEventListener("mousemove", toCanvas);
+canvas.addEventListener("mousedown", (e) => {
+  toCanvas(e);
+  mouse.down = true;
+  if (state.mode === "title") startGame();
+});
+window.addEventListener("mouseup", () => { mouse.down = false; });
+window.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
+  if (state.mode === "title" && (k === "enter" || k === " ")) { startGame(); return; }
+  if (k === "p") state.paused = !state.paused;
+  if (k === "m") state.showMap = !state.showMap;
+  if (k === "e") interact();
+  if (k === "q") drinkPotion();
+  keys.add(k);
+});
+window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+
+function startGame() {
+  state.mode = "play";
+  toast("Talk to Mira in Ember Village — follow the golden route");
+  blip(660, 0.14, "triangle", 0.06);
+}
+
+function toast(text) {
+  state.toast = text;
+  state.toastT = 4.2;
+}
+
+function burst(x, y, color, n = 14, speed = 130) {
+  for (let i = 0; i < n; i++) {
+    const a = rng() * Math.PI * 2;
+    const v = speed * (0.35 + rng() * 0.85);
+    state.particles.push({
+      x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40,
+      life: 0.55 + rng() * 0.4, maxLife: 0.95, color, r: 2 + rng() * 3.4,
+    });
+  }
+}
+
+function floater(x, y, text, color = "#fff3c4") {
+  state.floaters.push({ x, y, text, color, life: 1.15 });
+}
+
+// ---------- quests ----------
+function questProgress(kind) {
+  const q = state.quest;
+  if (q.kind !== kind) return;
+  state.questCount++;
+  if (state.questCount >= q.goal) {
+    state.player.coins += q.reward;
+    state.player.potions += 1;
+    burst(state.player.x, state.player.y - 30, "#ffd873", 30, 180);
+    blip(880, 0.2, "triangle", 0.07);
+    setTimeout(() => blip(1174, 0.24, "triangle", 0.06), 130);
+    state.questIndex = Math.min(state.questIndex + 1, QUESTS.length - 1);
+    state.questCount = 0;
+    const next = state.quest;
+    toast(next.kind === "done"
+      ? "✦ The Lantern Coast shines again — you win!"
+      : `Quest complete! +${q.reward} coins · Next: ${next.title}`);
+    if (next.kind === "boss") wakeBoss();
+  } else {
+    toast(`${q.title}: ${state.questCount} / ${q.goal}`);
+  }
+}
+
+function wakeBoss() {
+  const boss = state.enemies.find((e) => e.kind === "golem");
+  if (boss) {
+    boss.awake = true;
+    toast("The Stone Warden wakes at the shrine road!");
+  }
+}
+
+function gainXp(amount) {
+  const p = state.player;
+  p.xp += amount;
+  while (p.xp >= p.xpNext) {
+    p.xp -= p.xpNext;
+    p.level++;
+    p.xpNext = Math.round(p.xpNext * 1.55);
+    p.maxHp += 16;
+    p.hp = p.maxHp;
+    burst(p.x, p.y - 24, "#7fc3d9", 34, 190);
+    floater(p.x, p.y - 64, `LEVEL ${p.level}!`, "#bfe8ff");
+    blip(1046, 0.22, "triangle", 0.07);
+  }
+}
+
+// ---------- interaction ----------
+function nearestNpc() {
+  let best = null;
+  let bestD = 92;
+  for (const npc of NPCS) {
+    const d = dist(state.player.x, state.player.y, npc.x, npc.y);
+    if (d < bestD) { best = npc; bestD = d; }
+  }
+  return best;
+}
+
+function interact() {
+  if (state.mode !== "play" || state.paused) return;
+  const p = state.player;
+  // Shrine lanterns first: they are the quest.
+  for (let i = 0; i < SHRINE_LANTERNS.length; i++) {
+    const l = SHRINE_LANTERNS[i];
+    if (!state.lit[i] && dist(p.x, p.y, l.x, l.y) < 86) {
+      state.lit[i] = true;
+      burst(l.x, l.y - 20, "#ffd873", 36, 170);
+      blip(784, 0.26, "sine", 0.08);
+      questProgress("lantern");
+      if (state.lit.every(Boolean) && state.quest.kind === "boss") wakeBoss();
+      return;
+    }
+  }
+  const npc = nearestNpc();
+  if (npc) {
+    if (state.dialogue && state.dialogue.id === npc.id) {
+      state.dialogueStep++;
+      if (state.dialogueStep >= npc.lines.length) {
+        state.dialogue = null;
+        state.dialogueStep = 0;
+      } else {
+        state.dialogue.text = npc.lines[state.dialogueStep];
+      }
+    } else {
+      state.dialogueStep = 0;
+      state.dialogue = { id: npc.id, name: npc.name, text: npc.lines[0] };
+    }
+    blip(520, 0.07, "sine", 0.04);
+  }
+}
+
+function drinkPotion() {
+  const p = state.player;
+  if (state.mode !== "play" || p.potions <= 0 || p.hp >= p.maxHp) return;
+  p.potions--;
+  p.hp = Math.min(p.maxHp, p.hp + 55);
+  burst(p.x, p.y - 20, "#8ce08c", 20, 120);
+  floater(p.x, p.y - 58, "+55 HP", "#b8f0b8");
+  blip(440, 0.16, "sine", 0.06);
+}
+
+// ---------- combat ----------
+function swing() {
+  const p = state.player;
+  if (p.swingCd > 0) return;
+  p.swingT = 0.22;
+  p.swingCd = 0.34;
+  blip(300 + rng() * 120, 0.06, "sawtooth", 0.02);
+  const reach = 86;
+  for (const e of state.enemies) {
+    if (e.hp <= 0) continue;
+    const d = dist(p.x, p.y, e.x, e.y);
+    if (d > reach + e.radius) continue;
+    let da = Math.atan2(e.y - p.y, e.x - p.x) - p.aim;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    if (Math.abs(da) > 1.25) continue;
+    const dmg = 16 + p.level * 4 + Math.round(rng() * 8);
+    e.hp -= dmg;
+    e.flashT = 0.12;
+    floater(e.x, e.y - e.radius - 30, String(dmg), "#ffffff");
+    burst(e.x, e.y, e.kind === "golem" ? "#c9b8ff" : "#ffd0a8", 10, 150);
+    if (e.kind !== "golem") {
+      e.x += Math.cos(p.aim) * 26;
+      e.y += Math.sin(p.aim) * 26;
+    }
+    if (e.hp <= 0) killEnemy(e);
+  }
+}
+
+function killEnemy(e) {
+  const base = ENEMY_TYPES[e.kind];
+  state.player.coins += base.coins;
+  gainXp(base.xp);
+  burst(e.x, e.y, "#ffe9a8", 26, 190);
+  floater(e.x, e.y - 44, `+${base.coins} 🪙`, "#ffd873");
+  blip(220, 0.18, "square", 0.035);
+  if (e.kind === "wolf") questProgress("wolf");
+  if (e.kind === "golem") {
+    burst(e.x, e.y - 40, "#ffd873", 90, 300);
+    questProgress("boss");
+  }
+  // Gentle respawn far from the player keeps the vale alive (not the boss).
+  if (e.kind !== "golem") {
+    setTimeout(() => {
+      e.hp = e.maxHp;
+      e.x = e.homeX;
+      e.y = e.homeY;
+    }, 45000);
+  }
+}
+
+function hurtPlayer(dmg, fromX, fromY) {
+  const p = state.player;
+  if (p.hurtT > 0) return;
+  p.hp -= dmg;
+  p.hurtT = 0.65;
+  burst(p.x, p.y - 14, "#e05a4e", 12, 140);
+  blip(160, 0.16, "square", 0.045);
+  const a = Math.atan2(p.y - fromY, p.x - fromX);
+  p.x += Math.cos(a) * 30;
+  p.y += Math.sin(a) * 30;
+  if (p.hp <= 0) {
+    p.hp = p.maxHp;
+    p.coins = Math.max(0, p.coins - 15);
+    p.x = 620;
+    p.y = 1560;
+    toast("The lanterns carry you home to Ember Village (−15 coins)");
+  }
+}
+
+// ---------- update ----------
+function blocked(x, y) {
+  if (x < 46 || y < 60 || x > WORLD_W - 46 || y > WORLD_H - 130) return true;
+  if (x > 3180) return true; // eastern sea
+  const lake = landmark("lake");
+  const dx = (x - lake.x) / 300;
+  const dy = (y - lake.y) / 185;
+  if (dx * dx + dy * dy < 1) return true;
+  for (const h of HOUSES) {
+    if (x > h.x - 8 && x < h.x + h.w + 8 && y > h.y + 18 && y < h.y + h.h + 6) return true;
+  }
+  return false;
+}
+
+function update(dt) {
+  state.t += dt;
+  if (state.toastT > 0) state.toastT -= dt;
+  const p = state.player;
+  if (state.mode !== "play" || state.paused) return;
+
+  // Movement, 8 directions, sprint on Shift.
+  let mx = 0;
+  let my = 0;
+  if (keys.has("a") || keys.has("arrowleft")) mx -= 1;
+  if (keys.has("d") || keys.has("arrowright")) mx += 1;
+  if (keys.has("w") || keys.has("arrowup")) my -= 1;
+  if (keys.has("s") || keys.has("arrowdown")) my += 1;
+  const len = Math.hypot(mx, my) || 1;
+  const sprint = keys.has("shift") ? 1.55 : 1;
+  const speed = 238 * sprint;
+  p.moving = mx !== 0 || my !== 0;
+  if (p.moving) {
+    const nx = p.x + (mx / len) * speed * dt;
+    const ny = p.y + (my / len) * speed * dt;
+    if (!blocked(nx, p.y)) p.x = nx;
+    if (!blocked(p.x, ny)) p.y = ny;
+    if (mx !== 0) p.face = mx;
+    if (state.dialogue) state.dialogue = null;
+  }
+
+  const cam = camera();
+  p.aim = Math.atan2(mouse.y + cam.y - (p.y - 8), mouse.x + cam.x - p.x);
+  p.swingT = Math.max(0, p.swingT - dt);
+  p.swingCd = Math.max(0, p.swingCd - dt);
+  p.hurtT = Math.max(0, p.hurtT - dt);
+  if (mouse.down || keys.has(" ")) swing();
+
+  // Pickups.
+  for (const item of state.pickups) {
+    if (item.taken) continue;
+    if (dist(p.x, p.y, item.x, item.y) < 42) {
+      item.taken = true;
+      if (item.kind === "herb") {
+        p.herbs++;
+        burst(item.x, item.y - 10, "#f2c94c", 16, 120);
+        floater(item.x, item.y - 40, "+1 sunherb", "#ffe9a8");
+        questProgress("herb");
+      } else {
+        p.crystals++;
+        burst(item.x, item.y - 10, "#b48ce0", 16, 120);
+        floater(item.x, item.y - 40, "+1 crystal", "#dcc8ff");
+        questProgress("crystal");
+      }
+      blip(990, 0.1, "sine", 0.05);
+      setTimeout(() => { item.taken = false; }, 60000);
+    }
+  }
+
+  // Enemies: wander home, chase in aggro range, bite on contact.
+  for (const e of state.enemies) {
+    if (e.hp <= 0) continue;
+    e.flashT = Math.max(0, e.flashT - dt);
+    e.hitCd = Math.max(0, e.hitCd - dt);
+    const base = ENEMY_TYPES[e.kind];
+    const d = dist(p.x, p.y, e.x, e.y);
+    const awake = e.kind !== "golem" || e.awake || d < 300;
+    if (awake && d < base.aggro && d > e.radius + 26) {
+      const a = Math.atan2(p.y - e.y, p.x - e.x);
+      e.x += Math.cos(a) * base.speed * dt;
+      e.y += Math.sin(a) * base.speed * dt;
+      e.face = Math.cos(a) >= 0 ? 1 : -1;
+    } else if (e.kind !== "golem") {
+      const a = state.t * 0.4 + e.seed * 7;
+      const tx = e.homeX + Math.cos(a) * 60;
+      const ty = e.homeY + Math.sin(a * 1.3) * 44;
+      e.x += (tx - e.x) * dt * 0.5;
+      e.y += (ty - e.y) * dt * 0.5;
+    }
+    if (e.kind === "golem" && awake) {
+      e.slamCd = Math.max(0, e.slamCd - dt);
+      if (e.slamT > 0) {
+        e.slamT -= dt;
+        if (e.slamT <= 0.42 && e.slamT + dt > 0.42 && d < 150) {
+          hurtPlayer(base.dmg, e.x, e.y);
+          burst(e.x, e.y + 36, "#c9b183", 30, 220);
+        }
+      } else if (d < 170 && e.slamCd <= 0) {
+        e.slamT = 0.5;
+        e.slamCd = 2.4;
+      }
+    } else if (d < e.radius + 30 && e.hitCd <= 0) {
+      e.hitCd = 0.9;
+      hurtPlayer(base.dmg, e.x, e.y);
+    }
+  }
+
+  // Particles and floaters.
+  for (const pt of state.particles) {
+    pt.life -= dt;
+    pt.x += pt.vx * dt;
+    pt.y += pt.vy * dt;
+    pt.vy += 260 * dt;
+  }
+  state.particles = state.particles.filter((pt) => pt.life > 0);
+  for (const f of state.floaters) {
+    f.life -= dt;
+    f.y -= 42 * dt;
+  }
+  state.floaters = state.floaters.filter((f) => f.life > 0);
+}
+
+function camera() {
+  const p = state.player;
+  if (state.mode === "title") {
+    // Slow pan across the village for the title backdrop.
+    const x = 620 + Math.sin(state.t * 0.07) * 340 - VIEW_W / 2;
+    const y = 1500 + Math.cos(state.t * 0.05) * 190 - VIEW_H / 2;
+    return {
+      x: clamp(x, 0, WORLD_W - VIEW_W),
+      y: clamp(y, 0, WORLD_H - VIEW_H),
+    };
+  }
+  return {
+    x: clamp(p.x - VIEW_W / 2, 0, WORLD_W - VIEW_W),
+    y: clamp(p.y - VIEW_H / 2, 0, WORLD_H - VIEW_H),
+  };
+}
+
+// ---------- draw ----------
+function draw() {
+  const cam = camera();
+  ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+  ctx.drawImage(terrain, cam.x, cam.y, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H);
+  ctx.save();
+  ctx.translate(-cam.x, -cam.y);
+
+  // Water sparkles.
+  ctx.fillStyle = "rgba(255,255,255,0.55)";
+  for (let i = 0; i < 60; i++) {
+    const sx = 200 + ((i * 271) % 3000);
+    const sy = 2280 + ((i * 137) % 190);
+    if (sx < cam.x || sx > cam.x + VIEW_W || sy < cam.y || sy > cam.y + VIEW_H) continue;
+    const tw = 0.4 + 0.6 * Math.abs(Math.sin(state.t * 1.8 + i * 2.1));
+    ctx.globalAlpha = tw * 0.7;
+    ctx.fillRect(sx, sy, 16, 2.4);
+  }
+  ctx.globalAlpha = 1;
+
+  for (const item of state.pickups) {
+    if (item.x > cam.x - 60 && item.x < cam.x + VIEW_W + 60 &&
+        item.y > cam.y - 60 && item.y < cam.y + VIEW_H + 60) {
+      drawPickup(ctx, item, state.t);
+    }
+  }
+
+  // Y-sorted actors and scenery so the keeper walks behind rooftops' eaves
+  // and in front of trunks the way a top-down vale should read.
+  const drawables = [];
+  for (const h of HOUSES) drawables.push({ y: h.y + h.h, fn: () => drawHouse(ctx, h, state.t) });
+  drawables.push({ y: landmark("windmill").y + 96, fn: () => drawWindmill(ctx, state.t) });
+  drawables.push({ y: landmark("lighthouse").y + 110, fn: () => drawLighthouse(ctx, state.t) });
+  drawables.push({ y: landmark("shrine").y + 60, fn: () => drawShrine(ctx, state.lit, state.t) });
+  drawables.push({ y: landmark("cave").y + 78, fn: () => drawCave(ctx, state.t) });
+  for (const tree of scenery.trees) {
+    if (tree.x < cam.x - 90 || tree.x > cam.x + VIEW_W + 90 ||
+        tree.y < cam.y - 130 || tree.y > cam.y + VIEW_H + 90) continue;
+    drawables.push({ y: tree.y, fn: () => drawTree(ctx, tree) });
+  }
+  for (const rock of scenery.rocks) {
+    if (rock.x < cam.x - 70 || rock.x > cam.x + VIEW_W + 70 ||
+        rock.y < cam.y - 70 || rock.y > cam.y + VIEW_H + 70) continue;
+    drawables.push({ y: rock.y, fn: () => drawRock(ctx, rock) });
+  }
+  for (const c of scenery.crystals) {
+    if (c.x < cam.x - 70 || c.x > cam.x + VIEW_W + 70 ||
+        c.y < cam.y - 70 || c.y > cam.y + VIEW_H + 70) continue;
+    drawables.push({ y: c.y, fn: () => drawCrystal(ctx, c, state.t) });
+  }
+  const near = state.mode === "play" ? nearestNpc() : null;
+  if (state.mode === "play") {
+    for (const npc of NPCS) {
+      drawables.push({ y: npc.y, fn: () => drawNpc(ctx, npc, state.t, near === npc) });
+    }
+  }
+  for (const e of state.enemies) {
+    if (e.hp <= 0) continue;
+    if (e.x < cam.x - 140 || e.x > cam.x + VIEW_W + 140 ||
+        e.y < cam.y - 160 || e.y > cam.y + VIEW_H + 140) continue;
+    drawables.push({ y: e.y, fn: () => drawEnemy(ctx, e, state.t) });
+  }
+  if (state.mode === "play") {
+    drawables.push({ y: state.player.y, fn: () => drawPlayer(ctx, state.player, state.t) });
+  }
+  drawables.sort((a, b) => a.y - b.y);
+  for (const d of drawables) d.fn();
+
+  // Objective marker: a bobbing golden diamond over the quest target.
+  if (state.mode === "play" && state.quest.kind !== "done") {
+    const target = landmark(state.quest.target);
+    const bobY = Math.sin(state.t * 3.4) * 8;
+    ctx.fillStyle = "#ffd873";
+    ctx.beginPath();
+    ctx.moveTo(target.x, target.y - 118 + bobY);
+    ctx.lineTo(target.x + 15, target.y - 94 + bobY);
+    ctx.lineTo(target.x, target.y - 70 + bobY);
+    ctx.lineTo(target.x - 15, target.y - 94 + bobY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#8a6a1c";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  for (const pt of state.particles) {
+    ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = "center";
+  ctx.font = "bold 16px Georgia, serif";
+  for (const f of state.floaters) {
+    ctx.globalAlpha = clamp(f.life, 0, 1);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = "left";
+
+  drawAmbient(ctx, state, cam);
+  ctx.restore();
+
+  // Soft cloud shadows drifting over everything.
+  ctx.fillStyle = "rgba(30,45,70,0.10)";
+  for (let i = 0; i < 4; i++) {
+    const cx = ((i * 520 + state.t * 14) % (VIEW_W + 560)) - 280;
+    const cy = 90 + i * 170;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 240, 62, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawVignette(ctx);
+  if (state.mode === "title") drawTitle(ctx, state);
+  else if (state.showMap) drawFullMap(ctx, state);
+  else drawHud(ctx, state);
+}
+
+// ---------- screenshot staging: ?shot=title|village|combat|map ----------
+// Deterministic scenes so the entry's screenshots are real renders of play.
+function stageShot(name) {
+  const p = state.player;
+  if (name === "title") {
+    state.mode = "title";
+    state.t = 12.4;
+    return;
+  }
+  state.mode = "play";
+  state.t = 8.2;
+  if (name === "village") {
+    p.x = 640;
+    p.y = 1545;
+    p.aim = -0.5;
+    state.questIndex = 0;
+    state.questCount = 2;
+    p.herbs = 2;
+    state.dialogue = { id: "mira", name: "Mira the Herbalist", text: NPCS[0].lines[0] };
+  } else if (name === "combat") {
+    const mill = landmark("windmill");
+    p.x = mill.x - 150;
+    p.y = mill.y + 310;
+    p.aim = -0.65;
+    p.swingT = 0.13;
+    p.level = 3;
+    p.hp = 82;
+    p.maxHp = 132;
+    p.coins = 96;
+    p.herbs = 5;
+    p.crystals = 2;
+    state.questIndex = 1;
+    state.questCount = 1;
+    // Bring two thornwolves and a slime into the frame, mid-fight.
+    const wolves = state.enemies.filter((e) => e.kind === "wolf").slice(0, 2);
+    wolves[0].x = p.x + 150;
+    wolves[0].y = p.y - 66;
+    wolves[0].hp = 22;
+    wolves[0].face = -1;
+    wolves[1].x = p.x + 230;
+    wolves[1].y = p.y + 30;
+    wolves[1].face = -1;
+    const slime = state.enemies.find((e) => e.kind === "slime");
+    slime.x = p.x - 170;
+    slime.y = p.y + 70;
+    burst(p.x + 90, p.y - 40, "#ffd0a8", 18, 160);
+    floater(p.x + 150, p.y - 120, "24", "#ffffff");
+  } else if (name === "map") {
+    p.x = 1500;
+    p.y = 1250;
+    state.questIndex = 3;
+    state.questCount = 1;
+    state.lit = [true, false, false];
+    state.showMap = true;
+  }
+  update(0.016);
+}
+
+const shot = new URLSearchParams(location.search).get("shot");
+if (shot) stageShot(shot);
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (!shot) update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
