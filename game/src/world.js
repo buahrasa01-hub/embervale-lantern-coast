@@ -54,6 +54,30 @@ function paintGround(ctx) {
     blob(ctx, x, y, 46 + rng() * 120, i % 2 ? "#8f9a72" : "#7e8f74");
   }
 
+  // BIOME CONTRAST: snowfields of Frostpeak (north), ember dunes (south-east),
+  // violet crystal flats (north-east) over the green vale.
+  for (let i = 0; i < 150; i++) {
+    const x = 1750 + rng() * 1650, y = rng() * 560;
+    blob(ctx, x, y, 80 + rng() * 200, i % 2 ? "#eef4fb" : "#dcebf7");
+  }
+  for (let i = 0; i < 130; i++) {
+    const x = 2250 + rng() * 1150, y = 1580 + rng() * 700;
+    blob(ctx, x, y, 80 + rng() * 210, i % 3 ? "#e0b96e" : "#d19a4e");
+  }
+  for (let i = 0; i < 60; i++) {
+    const x = 2550 + rng() * 800, y = 200 + rng() * 700;
+    ctx.globalAlpha = 0.35;
+    blob(ctx, x, y, 50 + rng() * 130, i % 2 ? "#9a86c4" : "#7e6aa8");
+  }
+  ctx.globalAlpha = 1;
+  // Snow sparkle + dune ripples.
+  ctx.fillStyle = "rgba(255,255,255,0.9)";
+  for (let i = 0; i < 500; i++) ctx.fillRect(1800 + rng() * 1550, rng() * 540, 3, 3);
+  ctx.strokeStyle = "rgba(160,105,45,0.5)"; ctx.lineWidth = 3;
+  for (let i = 0; i < 90; i++) {
+    const x = 2300 + rng() * 1000, y = 1650 + rng() * 600;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 40, y - 12, x + 90, y); ctx.stroke();
+  }
   // Sandy shore along the southern and eastern sea.
   ctx.fillStyle = "#e3cd96";
   ctx.beginPath();
@@ -387,7 +411,7 @@ export function makePickups() {
       taken: false,
     });
   }
-  // 24 lantern shards scattered two per landmark: the vale's collectible,
+  // 36 lantern shards: two per landmark (28) + eight in the snow/dune biomes,
   // each worth coin and a point of light in the HUD counter.
   for (const l of LANDMARKS) {
     for (let i = 0; i < 2; i++) {
@@ -397,6 +421,11 @@ export function makePickups() {
         y: l.y + (rng() - 0.5) * 380,
         taken: false,
       });
+    }
+  }
+  for (const [cx, cy] of [[2520, 300], [2720, 1980], [2900, 520], [420, 760]]) {
+    for (let i = 0; i < 2; i++) {
+      pickups.push({ kind: "shard", x: cx + (rng() - 0.5) * 700, y: cy + (rng() - 0.5) * 480, taken: false });
     }
   }
   return pickups;

@@ -774,6 +774,26 @@ export function drawEnemy(ctx, e, t) {
     ctx.arc(e.x + 6, e.y - 16 + hover, 3, 0, TAU);
     ctx.fill();
     lanternGlow(ctx, e.x, e.y + hover, 44, 0.25);
+  } else if (e.kind === "frostimp") {
+    const hover = Math.sin(t*5+e.seed)*4;
+    ctx.fillStyle = flash ? "#ffffff" : "#a8d4ea";
+    ctx.beginPath(); ctx.ellipse(e.x, e.y+hover, 19, 23, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = "#eef4fb";
+    for (const dx of [-13,0,13]) { ctx.beginPath(); ctx.moveTo(e.x+dx-6,e.y-16+hover); ctx.lineTo(e.x+dx,e.y-36+hover); ctx.lineTo(e.x+dx+6,e.y-16+hover); ctx.closePath(); ctx.fill(); }
+    ctx.fillStyle = "#1e3a4a";
+    ctx.beginPath(); ctx.arc(e.x-6,e.y-4+hover,3,0,TAU); ctx.arc(e.x+6,e.y-4+hover,3,0,TAU); ctx.fill();
+    lanternGlow(ctx, e.x, e.y+hover, 46, 0.3);
+  } else if (e.kind === "scorpion") {
+    const dir = e.face>=0?1:-1; ctx.save(); ctx.translate(e.x,e.y); ctx.scale(dir*1.3,1.3);
+    ctx.fillStyle = flash ? "#ffffff" : "#b85d3a";
+    ctx.beginPath(); ctx.ellipse(0,0,26,14,0,0,TAU); ctx.fill();
+    ctx.strokeStyle = flash ? "#ffffff" : "#8c3f22"; ctx.lineWidth=7; ctx.lineCap="round";
+    ctx.beginPath(); ctx.moveTo(-22,-4); ctx.quadraticCurveTo(-44,-30,-28,-44); ctx.stroke();
+    ctx.fillStyle="#e05a4e"; ctx.beginPath(); ctx.arc(-27,-46,6,0,TAU); ctx.fill();
+    ctx.strokeStyle="#8c3f22"; ctx.lineWidth=5;
+    for (let i=0;i<3;i++){ ctx.beginPath(); ctx.moveTo(-12+i*13,10); ctx.lineTo(-18+i*13,24); ctx.stroke(); }
+    ctx.fillStyle="#ffd873"; ctx.beginPath(); ctx.arc(20,-5,3,0,TAU); ctx.fill();
+    ctx.restore();
   } else if (e.kind === "golem") {
     ctx.save();
     ctx.translate(e.x, e.y + 40);
@@ -949,10 +969,10 @@ export function drawHud(ctx, state) {
   bar(ctx, 34, 74, 228, 10, p.xp / p.xpNext, "#7fc3d9");
   ctx.fillStyle = "#dfe9f5";
   ctx.font = "13px Georgia, serif";
-  ctx.fillText(`🪙 ${p.coins}  ❀ ${p.herbs}  ◆ ${p.crystals}  ✦ ${p.shards ?? 0}/24  🧪 ${p.potions} (Q)`, 34, 106);
+  ctx.fillText(`🪙 ${p.coins}  ❀ ${p.herbs}  ◆ ${p.crystals}  ✦ ${p.shards ?? 0}/36  🧪 ${p.potions} (Q)`, 34, 106);
 
   // Quest tracker with the objective's distance.
-  panel(ctx, VIEW_W - 372, 16, 354, 92);
+  panel(ctx, VIEW_W - 372, 16, 354, 116);
   ctx.fillStyle = "#ffd873";
   ctx.font = "bold 15px Georgia, serif";
   ctx.fillText("✦ " + quest.title, VIEW_W - 354, 42);
@@ -971,6 +991,10 @@ export function drawHud(ctx, state) {
   ctx.fillStyle = "#bcd2ea";
   ctx.font = "12px Georgia, serif";
   ctx.fillText(`→ ${target.name} · ${d} m`, VIEW_W - 354, 100);
+  const side = (state.sideQuests || []).find((s) => !s.done);
+  ctx.fillStyle = "#bfe8ff"; ctx.font = "12px Georgia, serif";
+  ctx.fillText(side ? `${side.title}: ${Math.min(side.count, side.goal)}/${side.goal} · quests ${(state.sideQuests||[]).filter(s=>s.done).length + Math.min(state.questIndex,5)}/10`
+    : "All 10 quests complete ✦", VIEW_W - 354, 120);
 
   drawMinimap(ctx, state);
 
@@ -987,6 +1011,7 @@ export function drawHud(ctx, state) {
     ctx.font = "13px Georgia, serif";
     ctx.fillText(state.boat?.aboard
       ? "WASD sail · E dock · M map"
+      : state.cart?.aboard ? "WASD drive cart · E hop off · M map"
       : "WASD · Shift sprint · Click sword", 148, VIEW_H - 36);
   }
   // Context prompt (boat boarding etc.).
@@ -1025,6 +1050,28 @@ export function drawHud(ctx, state) {
   }
 
   if (state.dialogue) drawDialogue(ctx, state.dialogue);
+  if (state.choice) {
+    panel(ctx, VIEW_W/2-340, VIEW_H-240, 680, 150);
+    ctx.textAlign="center"; ctx.fillStyle="#ffd873"; ctx.font="bold 22px Georgia, serif";
+    ctx.fillText("✦ Choice: " + state.choice.title, VIEW_W/2, VIEW_H-196);
+    ctx.fillStyle="#fff3c4"; ctx.font="18px Georgia, serif";
+    ctx.fillText("[1] " + state.choice.a, VIEW_W/2, VIEW_H-152);
+    ctx.fillText("[2] " + state.choice.b, VIEW_W/2, VIEW_H-116);
+    ctx.textAlign="left";
+  }
+  if (state.ending) {
+    ctx.fillStyle="rgba(10,14,24,0.72)"; ctx.fillRect(0,0,VIEW_W,VIEW_H);
+    panel(ctx, VIEW_W/2-380, 190, 760, 300);
+    ctx.textAlign="center"; lanternGlow(ctx, VIEW_W/2, 270, 160, 0.8);
+    ctx.fillStyle="#ffd873"; ctx.font="bold 40px Georgia, serif";
+    ctx.fillText(state.ending.title, VIEW_W/2, 300);
+    ctx.fillStyle="#fff3c4"; ctx.font="20px Georgia, serif";
+    wrapText(ctx, state.ending.text, VIEW_W/2, 352, 640, 28);
+    ctx.font="16px Georgia, serif"; ctx.fillStyle="#bcd2ea";
+    ctx.fillText(`Shards ${state.player.shards}/36 · Side quests ${state.sideQuests.filter(s=>s.done).length}/5 · Kind choices ${state.kindness}/4`, VIEW_W/2, 428);
+    ctx.fillText("Press Enter — free roam the Lantern Coast", VIEW_W/2, 462);
+    ctx.textAlign="left";
+  }
   if (state.paused) {
     ctx.fillStyle = "rgba(10,14,24,0.55)";
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -1132,6 +1179,13 @@ function mapIcon(ctx, id, x, y, s) {
     }
     ctx.fillStyle = "#8fd0e4";
     ctx.beginPath(); ctx.ellipse(0, 14, 15, 5, 0, 0, TAU); ctx.fill();
+  } else if (id === "frostpeak") {
+    ctx.strokeStyle="#7fc3d9"; ctx.lineWidth=3;
+    for (let i=0;i<3;i++){ const a=i*Math.PI/3; ctx.beginPath(); ctx.moveTo(-Math.cos(a)*14,-Math.sin(a)*14); ctx.lineTo(Math.cos(a)*14,Math.sin(a)*14); ctx.stroke(); }
+  } else if (id === "dunes") {
+    ctx.fillStyle="#ffb84d"; ctx.beginPath(); ctx.arc(0,-6,9,0,TAU); ctx.fill();
+    ctx.strokeStyle="#c98a3d"; ctx.lineWidth=3.4;
+    ctx.beginPath(); ctx.moveTo(-16,12); ctx.quadraticCurveTo(0,2,16,12); ctx.stroke();
   } else { // grove
     ctx.fillStyle = "#f2c94c";
     for (let i = 0; i < 6; i++) {
@@ -1156,6 +1210,9 @@ function paintMapBase(ctx, x, y, w, h, detailed) {
   grad.addColorStop(1, "#7d9c52");
   ctx.fillStyle = grad;
   ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = "rgba(238,244,251,0.85)"; ctx.fillRect(x + w*0.52, y, w*0.48, h*0.22);
+  ctx.fillStyle = "rgba(224,185,110,0.8)"; ctx.fillRect(x + w*0.66, y + h*0.63, w*0.34, h*0.27);
+  ctx.fillStyle = "rgba(154,134,196,0.45)"; ctx.fillRect(x + w*0.75, y, w*0.25, h*0.3);
   let seed = 4242;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   for (let i = 0; i < (detailed ? 420 : 90); i++) {
@@ -1341,8 +1398,10 @@ export function drawFullMap(ctx, state) {
   ctx.fillStyle = "rgba(74,56,32,0.78)";
   ctx.font = "italic bold 21px Georgia, serif";
   ctx.fillText("T h e   T h o r n w o o d", sx(820), sy(430));
-  ctx.fillText("C r y s t a l   H i g h l a n d s", sx(2620), sy(330));
+  ctx.fillText("Crystal Highlands", sx(2980), sy(250));
   ctx.fillText("W i n d m i l l   F i e l d s", sx(1560), sy(1420));
+  ctx.fillText("F r o s t p e a k   S n o w f i e l d s", sx(2580), sy(150));
+  ctx.fillText("E m b e r   D u n e s", sx(2780), sy(1720));
   ctx.fillStyle = "rgba(247,236,210,0.75)";
   ctx.font = "italic bold 23px Georgia, serif";
   ctx.fillText("~  T h e   L a n t e r n   C o a s t  ~", sx(1700), sy(2405));
@@ -1505,7 +1564,7 @@ export function drawTitle(ctx, state) {
   const lines = [
     "WASD / arrows — walk the open world      Shift — sprint",
     "Mouse + click / Space — sword swing      E — talk · light lanterns",
-    "E at the pier — sail the Lantern Boat      Wheel — zoom      M — map",
+    "E at pier — sail boat · E at cart — drive · 1/2 — choices (5 endings)",
   ];
   lines.forEach((line, i) => ctx.fillText(line, VIEW_W / 2, 444 + i * 30));
 
@@ -1517,7 +1576,7 @@ export function drawTitle(ctx, state) {
   ctx.globalAlpha = 1;
   ctx.font = "14px Georgia, serif";
   ctx.fillStyle = "#9fb6d4";
-  ctx.fillText("Sail from Lantern Harbor past the lighthouse · village, windmill, shrine and crystal cave await", VIEW_W / 2, 640);
+  ctx.fillText("10 quests · 14 landmarks · 4 settlements · snow, dunes & crystal biomes · 36 shards", VIEW_W / 2, 640);
   ctx.textAlign = "left";
 }
 
@@ -1842,4 +1901,29 @@ export function drawLighting(ctx, state, cam, zoom) {
     ctx.globalCompositeOperation = "source-over";
   }
   drawVignette(ctx);
+}
+
+// Lantern Cart (rideable) + traffic carts on the roads.
+export function drawCart(ctx, cart, t, traffic=false) {
+  const dir = cart.face >= 0 ? 1 : -1;
+  shadow(ctx, cart.x, cart.y + 26, 52);
+  ctx.save(); ctx.translate(cart.x, cart.y); ctx.scale(dir, 1);
+  lanternGlow(ctx, 34, -34, 54, 0.55);
+  ctx.fillStyle = traffic ? "#7a5a8c" : "#8c4a2e";
+  ctx.beginPath(); ctx.roundRect(-52, -26, 104, 38, 10); ctx.fill();
+  ctx.fillStyle = traffic ? "#a884c4" : "#c98a3d";
+  ctx.beginPath(); ctx.roundRect(-58, -52, 116, 30, 14); ctx.fill();
+  ctx.fillStyle = "#e8d7b5"; ctx.fillRect(-40, -46, 80, 16);
+  ctx.strokeStyle = "#5a3a22"; ctx.lineWidth = 6; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(48, 2); ctx.lineTo(86, 14); ctx.stroke();
+  const spin = t * (cart.moving ? 9 : 0.6);
+  for (const wx of [-34, 36]) {
+    ctx.fillStyle = "#4a3220"; ctx.beginPath(); ctx.arc(wx, 18, 17, 0, TAU); ctx.fill();
+    ctx.strokeStyle = "#d8c096"; ctx.lineWidth = 3;
+    for (let i=0;i<3;i++){ const a=spin+i*Math.PI*2/3;
+      ctx.beginPath(); ctx.moveTo(wx,18); ctx.lineTo(wx+Math.cos(a)*15, 18+Math.sin(a)*15); ctx.stroke(); }
+  }
+  ctx.fillStyle = "#33404f"; ctx.fillRect(28, -66, 14, 20);
+  ctx.fillStyle = "#ffd873"; ctx.fillRect(31, -62, 8, 12);
+  ctx.restore();
 }

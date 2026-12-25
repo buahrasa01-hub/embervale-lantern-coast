@@ -3,14 +3,15 @@
 
 import {
   VIEW_W, VIEW_H, WORLD_W, WORLD_H, NPCS, QUESTS, ENEMY_TYPES, SPAWNS,
-  SHRINE_LANTERNS, BOSS_SPAWN, HOUSES, TOWNSFOLK, BOAT_START, PIER, landmark, makeRng, clamp, dist,
+  SHRINE_LANTERNS, BOSS_SPAWN, HOUSES, TOWNSFOLK, BOAT_START, PIER, LANDMARKS,
+  SIDE_QUESTS, CHOICES, ENDINGS, CART_START, TRAFFIC, landmark, makeRng, clamp, dist,
 } from "./config.js";
 import { paintTerrain, scatter, makePickups } from "./world.js";
 import {
   drawHouse, drawWindmill, drawLighthouse, drawShrine, drawCave, drawTree,
   drawRock, drawCrystal, drawPickup, drawPlayer, drawNpc, drawEnemy,
   drawAmbient, drawHud, drawFullMap, drawTitle, drawVignette,
-  drawHarbor, drawBoat, drawLandmarkSigns, drawLighting, drawTownsfolk, townsfolkPos,
+  drawHarbor, drawBoat, drawLandmarkSigns, drawLighting, drawTownsfolk, townsfolkPos, drawCart,
 } from "./render.js";
 
 const canvas = document.getElementById("game");
@@ -27,6 +28,10 @@ const state = {
   zoom: 1,
   prompt: "",
   boat: { x: BOAT_START.x, y: BOAT_START.y, angle: -0.12, aboard: false },
+  cart: { x: CART_START.x, y: CART_START.y, face: 1, aboard: false, moving: false },
+  traffic: TRAFFIC.map(([a, b, off], i) => ({ a, b, u: off, dir: i % 2 ? -1 : 1, x: 0, y: 0, face: 1, moving: true })),
+  sideQuests: SIDE_QUESTS.map((s) => ({ ...s, count: 0, done: false })),
+  choicesMade: {}, choice: null, kindness: 0, ending: null, visited: new Set(),
   paused: false,
   showMap: false,
   questIndex: 0,
@@ -114,6 +119,8 @@ window.addEventListener("keydown", (e) => {
   if (state.mode === "title" && (k === "enter" || k === " ")) { startGame(); return; }
   if (k === "p") state.paused = !state.paused;
   if (k === "m") state.showMap = !state.showMap;
+  if (state.ending && k === "enter") { state.ending = null; toast("Free roam: the Lantern Coast is yours"); return; }
+  if (state.choice && (k === "1" || k === "2")) { resolveChoice(k === "1"); return; }
   if (k === "e") interact();
   if (k === "q") drinkPotion();
   keys.add(k);
@@ -126,7 +133,7 @@ canvas.addEventListener("wheel", (e) => {
 
 function startGame() {
   state.mode = "play";
-  toast("Talk to Mira — or sail from Lantern Harbor (E at the pier)");
+  toast("Talk to Mira — sail the boat or drive the Lantern Cart (E)");
   blip(660, 0.14, "triangle", 0.06);
 }
 
@@ -182,6 +189,40 @@ function questProgress(kind) {
   }
 }
 
+function sideProgress(kind, amount = 1) {
+  for (const s of state.sideQuests) {
+    if (s.done || s.kind !== kind) continue;
+    s.count += amount;
+    if (s.count >= s.goal) {
+      s.done = true;
+      state.player.coins += s.reward;
+      toast(`✦ ${s.title} complete! +${s.reward} coins`);
+      blip(1046, 0.2, "triangle", 0.06);
+    }
+  }
+}
+function offerChoice(npcId) {
+  const c = CHOICES.find((x) => x.npc === npcId);
+  if (c && !state.choicesMade[npcId]) state.choice = c;
+}
+function resolveChoice(kindChoice) {
+  const c = state.choice;
+  if (!c) return;
+  state.choicesMade[c.npc] = kindChoice ? "a" : "b";
+  if (kindChoice) { state.kindness++; gainXp(40); toast(`✦ ${c.title}: kindness chosen (${state.kindness}/4)`); }
+  else if (c.npc === "yara") { state.player.potions += 2; toast("✦ Beacon oil saved: +2 potions"); }
+  else { const gain = c.npc === "omar" ? 100 : 80; state.player.coins += gain; toast(`✦ ${c.title}: +${gain} coins`); }
+  state.choice = null;
+  blip(880, 0.18, "triangle", 0.06);
+}
+function computeEnding() {
+  const side = state.sideQuests.filter((s) => s.done).length;
+  if (state.kindness >= 3 && state.player.shards >= 24 && side >= 3) return ENDINGS[0];
+  if (state.kindness >= 3) return ENDINGS[1];
+  if (side >= 4) return ENDINGS[2];
+  if (state.player.coins >= 350) return ENDINGS[3];
+  return ENDINGS[4];
+}
 function wakeBoss() {
   const boss = state.enemies.find((e) => e.kind === "golem");
   if (boss) {
@@ -266,8 +307,21 @@ function interact() {
       return;
     }
   }
+  if (state.cart.aboard) {
+    state.cart.aboard = false;
+    p.x = state.cart.x; p.y = state.cart.y + 58;
+    toast("Hopped off the Lantern Cart");
+    return;
+  }
+  if (dist(p.x, p.y, state.cart.x, state.cart.y) < 110) {
+    state.cart.aboard = true; state.dialogue = null;
+    toast("🛒 Driving the Lantern Cart — WASD to drive, E to hop off");
+    blip(660, 0.14, "triangle", 0.05);
+    return;
+  }
   const npc = nearestNpc();
   if (npc) {
+    offerChoice(npc.id);
     if (state.dialogue && state.dialogue.id === npc.id) {
       state.dialogueStep++;
       if (state.dialogueStep >= npc.lines.length) {
@@ -331,9 +385,12 @@ function killEnemy(e) {
   floater(e.x, e.y - 44, `+${base.coins} 🪙`, "#ffd873");
   blip(220, 0.18, "square", 0.035);
   if (e.kind === "wolf") questProgress("wolf");
+  sideProgress(e.kind);
+  if (e.kind === "frostimp" || e.kind === "scorpion") sideProgress("biomefoe");
   if (e.kind === "golem") {
     burst(e.x, e.y - 40, "#ffd873", 90, 300);
     questProgress("boss");
+    state.ending = computeEnding();
   }
   // Gentle respawn far from the player keeps the vale alive (not the boss).
   if (e.kind !== "golem") {
@@ -361,6 +418,7 @@ function hurtPlayer(dmg, fromX, fromY) {
     p.x = 620;
     p.y = 1560;
     state.boat.aboard = false;
+    state.cart.aboard = false;
     toast("The lanterns carry you home to Ember Village (−15 coins)");
   }
 }
@@ -398,7 +456,20 @@ function update(dt) {
   const len = Math.hypot(mx, my) || 1;
   const sprint = keys.has("shift") ? 1.55 : 1;
   p.moving = mx !== 0 || my !== 0;
-  if (state.boat.aboard) {
+  if (state.cart.aboard) {
+    const speed = 440 * sprint;
+    state.cart.moving = p.moving;
+    if (p.moving) {
+      const nx = state.cart.x + (mx / len) * speed * dt;
+      const ny = state.cart.y + (my / len) * speed * dt;
+      if (!blocked(nx, state.cart.y)) state.cart.x = nx;
+      if (!blocked(state.cart.x, ny)) state.cart.y = ny;
+      if (mx !== 0) state.cart.face = mx;
+      if (rng() < 0.6) state.particles.push({ x: state.cart.x - state.cart.face*50, y: state.cart.y + 24,
+        vx: -mx*40, vy: -18, life: 0.6, maxLife: 0.6, color: "#d8c096", r: 3 + rng()*3 });
+    }
+    p.x = state.cart.x; p.y = state.cart.y - 30; p.face = state.cart.face;
+  } else if (state.boat.aboard) {
     // Sailing: faster than walking, confined to water, with a foam wake.
     const speed = 348 * sprint;
     if (p.moving) {
@@ -435,11 +506,29 @@ function update(dt) {
     if (state.dialogue) state.dialogue = null;
   }
   // Context prompt for the boat.
-  state.prompt = state.boat.aboard
+  state.prompt = state.boat.aboard || state.cart.aboard
     ? ""
-    : dist(p.x, p.y, state.boat.x, state.boat.y) < 150
-      ? "E — Board the Lantern Boat ⛵"
-      : "";
+    : dist(p.x, p.y, state.cart.x, state.cart.y) < 110
+      ? "E — Drive the Lantern Cart 🛒"
+      : dist(p.x, p.y, state.boat.x, state.boat.y) < 150
+        ? "E — Board the Lantern Boat ⛵"
+        : "";
+  // Traffic carts trundle the roads; landmark visits feed the explorer quest.
+  for (const tc of state.traffic) {
+    tc.u += tc.dir * dt * 0.022;
+    if (tc.u > 1) { tc.u = 1; tc.dir = -1; }
+    if (tc.u < 0) { tc.u = 0; tc.dir = 1; }
+    const A = landmark(tc.a), B = landmark(tc.b);
+    tc.x = A.x + (B.x - A.x) * tc.u;
+    tc.y = A.y + (B.y - A.y) * tc.u + Math.sin(state.t * 2 + tc.u * 9) * 6;
+    tc.face = (B.x - A.x) * tc.dir >= 0 ? 1 : -1;
+  }
+  for (const l of LANDMARKS) {
+    if (!state.visited.has(l.id) && dist(p.x, p.y, l.x, l.y) < 240) {
+      state.visited.add(l.id);
+      sideProgress("visit");
+    }
+  }
 
   const cam = camera();
   p.aim = Math.atan2(mouse.y / state.zoom + cam.y - (p.y - 8),
@@ -447,7 +536,7 @@ function update(dt) {
   p.swingT = Math.max(0, p.swingT - dt);
   p.swingCd = Math.max(0, p.swingCd - dt);
   p.hurtT = Math.max(0, p.hurtT - dt);
-  if (!state.boat.aboard && (mouse.down || keys.has(" "))) swing();
+  if (!state.boat.aboard && !state.cart.aboard && (mouse.down || keys.has(" "))) swing();
 
   // Pickups.
   for (const item of state.pickups) {
@@ -463,7 +552,8 @@ function update(dt) {
         p.shards++;
         p.coins += 5;
         burst(item.x, item.y - 10, "#ffd873", 20, 140);
-        floater(item.x, item.y - 40, `✦ lantern shard ${p.shards}/24`, "#ffe9a8");
+        floater(item.x, item.y - 40, `✦ lantern shard ${p.shards}/36`, "#ffe9a8");
+        sideProgress("shard");
       } else {
         p.crystals++;
         burst(item.x, item.y - 10, "#b48ce0", 16, 120);
@@ -509,7 +599,7 @@ function update(dt) {
         e.slamT = 0.5;
         e.slamCd = 2.4;
       }
-    } else if (!state.boat.aboard && d < e.radius + 30 && e.hitCd <= 0) {
+    } else if (!state.boat.aboard && !state.cart.aboard && d < e.radius + 30 && e.hitCd <= 0) {
       e.hitCd = 0.9;
       hurtPlayer(base.dmg, e.x, e.y);
     }
@@ -591,6 +681,11 @@ function draw() {
   drawables.push({ y: landmark("cave").y + 78, fn: () => drawCave(ctx, state.t) });
   drawables.push({ y: PIER.y1 - 30, fn: () => drawHarbor(ctx, state.t) });
   drawables.push({ y: state.boat.y + 44, fn: () => drawBoat(ctx, state.boat, state.t) });
+  drawables.push({ y: state.cart.y + 30, fn: () => drawCart(ctx, state.cart, state.t) });
+  for (const tc of state.traffic) {
+    if (tc.x < cam.x - 120 || tc.x > cam.x + vw + 120 || tc.y < cam.y - 120 || tc.y > cam.y + vh + 120) continue;
+    drawables.push({ y: tc.y + 30, fn: () => drawCart(ctx, tc, state.t, true) });
+  }
   for (const tree of scenery.trees) {
     if (tree.x < cam.x - 90 || tree.x > cam.x + vw + 90 ||
         tree.y < cam.y - 130 || tree.y > cam.y + vh + 90) continue;
@@ -626,7 +721,7 @@ function draw() {
   }
   if (state.mode === "play") {
     drawables.push({
-      y: state.boat.aboard ? state.boat.y + 46 : state.player.y,
+      y: state.boat.aboard ? state.boat.y + 46 : state.cart.aboard ? state.cart.y + 32 : state.player.y,
       fn: () => drawPlayer(ctx, state.player, state.t),
     });
   }
@@ -791,6 +886,29 @@ function stageShot(name) {
     burst(boss.x, boss.y - 60, "#c9b8ff", 18, 150);
     floater(p.x + 150, p.y - 128, "31", "#ffffff");
     floater(boss.x, boss.y - 210, "SLAM!", "#ffd873");
+  } else if (name === "cart") {
+    state.zoom = 0.92;
+    state.cart.aboard = true; state.cart.x = 1080; state.cart.y = 1660; state.cart.face = 1; state.cart.moving = true;
+    p.x = state.cart.x; p.y = state.cart.y - 30; p.level = 4; p.shards = 14; p.coins = 160;
+    state.questIndex = 1; state.questCount = 1;
+    state.sideQuests[0].count = 6;
+    toast("🛒 Driving the Lantern Cart — E to hop off");
+  } else if (name === "dunes") {
+    state.zoom = 0.95; p.x = 2680; p.y = 2020; p.aim = 0.4; p.swingT = 0.13; p.level = 6;
+    p.hp = 130; p.maxHp = 180; p.shards = 27; p.coins = 300;
+    state.questIndex = 3; state.questCount = 2; state.lit = [true, true, false];
+    state.choice = CHOICES[3];
+    const sc = state.enemies.filter((e) => e.kind === "scorpion").slice(0, 3);
+    sc[0].x = p.x + 170; sc[0].y = p.y - 40; sc[0].face = -1;
+    sc[1].x = p.x + 260; sc[1].y = p.y + 90; sc[1].face = -1;
+    sc[2].x = p.x - 220; sc[2].y = p.y + 60;
+  } else if (name === "frost") {
+    state.zoom = 0.95; p.x = 2500; p.y = 420; p.level = 5; p.shards = 20;
+    state.questIndex = 2; state.questCount = 3;
+    const fi = state.enemies.filter((e) => e.kind === "frostimp").slice(0, 3);
+    fi[0].x = p.x + 180; fi[0].y = p.y - 60;
+    fi[1].x = p.x - 200; fi[1].y = p.y + 40;
+    fi[2].x = p.x + 90; fi[2].y = p.y + 150;
   } else if (name === "map") {
     state.zoom = 1;
     p.x = 620;
@@ -807,6 +925,7 @@ function stageShot(name) {
   if (name === "harbor") state.toastT = 4.2;
 }
 
+window.__embervale = { state, interact, resolveChoice, computeEnding, sideProgress, questProgress };
 const shot = new URLSearchParams(location.search).get("shot");
 if (shot) stageShot(shot);
 

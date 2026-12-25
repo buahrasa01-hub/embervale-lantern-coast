@@ -21,6 +21,8 @@ export const LANDMARKS = [
   { id: "ruins", name: "Old Ember Ruins", x: 420, y: 760, icon: "♜" },
   { id: "tower", name: "Watchtower", x: 1960, y: 560, icon: "♞" },
   { id: "falls", name: "Mirror Falls", x: 2140, y: 1500, icon: "≋" },
+  { id: "frostpeak", name: "Frostpeak Hamlet", x: 2520, y: 300, icon: "❄" },
+  { id: "dunes", name: "Ember Dunes Camp", x: 2720, y: 1980, icon: "☼" },
 ];
 
 export const landmark = (id) => LANDMARKS.find((l) => l.id === id);
@@ -44,6 +46,10 @@ export const ROUTES = [
   ["tower", "shrine"],
   ["lake", "falls"],
   ["falls", "shrine"],
+  ["tower", "frostpeak"],
+  ["frostpeak", "cave"],
+  ["falls", "dunes"],
+  ["lake", "dunes"],
 ];
 
 // Fourteen townsfolk who wander the village, market and harbor lanes so
@@ -56,6 +62,10 @@ export const TOWNSFOLK = [
   { x: 860, y: 2020, color: "#33404f" }, { x: 1020, y: 2080, color: "#b06a2c" },
   { x: 1180, y: 2020, color: "#7a4a8c" }, { x: 760, y: 2100, color: "#3f6d8e" },
   { x: 480, y: 1580, color: "#8c3f4d" }, { x: 1120, y: 1760, color: "#6e8c3a" },
+  { x: 2440, y: 360, color: "#7fc3d9" }, { x: 2600, y: 380, color: "#e8eef7" },
+  { x: 2520, y: 440, color: "#4d7fb8" }, { x: 2660, y: 1920, color: "#d9a85c" },
+  { x: 2800, y: 2040, color: "#b85d3a" }, { x: 2720, y: 2100, color: "#8c5aa8" },
+  { x: 700, y: 1420, color: "#3f8e7a" }, { x: 900, y: 1960, color: "#c94f42" },
 ];
 
 export const HOUSES = [
@@ -67,6 +77,10 @@ export const HOUSES = [
   { x: 758, y: 1946, w: 110, h: 84, roof: "#3f6d8e", wall: "#e8d7b5" },
   { x: 1010, y: 2010, w: 96, h: 78, roof: "#a34a3a", wall: "#f0e2c4" },
   { x: 1210, y: 1948, w: 92, h: 76, roof: "#33404f", wall: "#e8d7b5" },
+  { x: 2400, y: 220, w: 104, h: 84, roof: "#e8eef7", wall: "#8a6a4a" },
+  { x: 2580, y: 260, w: 96, h: 78, roof: "#dfe9f5", wall: "#7a5a3d" },
+  { x: 2620, y: 1880, w: 100, h: 80, roof: "#c98a3d", wall: "#efe0bd" },
+  { x: 2820, y: 1960, w: 92, h: 76, roof: "#b85d3a", wall: "#e8d7b5" },
 ];
 
 export const NPCS = [
@@ -96,6 +110,20 @@ export const NPCS = [
     lines: [
       "Mirror Lake crystals fetch good coin. Slimes guard the shallows, mind your boots.",
       "Press M for the full map. The golden route always points at your task.",
+    ],
+  },
+  {
+    id: "yara", name: "Yara of Frostpeak", x: 2520, y: 390, color: "#7fc3d9",
+    lines: [
+      "Frost imps nest in the snowfields. Our beacon oil is nearly gone, Keeper.",
+      "Side quest: drive off the frost and dune foes. The cart road runs south.",
+    ],
+  },
+  {
+    id: "omar", name: "Omar of the Dunes", x: 2720, y: 2060, color: "#d9a85c",
+    lines: [
+      "Ember scorpions guard the dune shards. Ride the lantern cart — it outruns them.",
+      "Four choices shape five endings here. Choose like a Keeper, not a merchant.",
     ],
   },
 ];
@@ -135,10 +163,38 @@ export const QUESTS = [
   },
 ];
 
+// Five side quests run alongside the main chain (10 quests total).
+export const SIDE_QUESTS = [
+  { id: "shards", title: "Side: gather 8 lantern shards", kind: "shard", goal: 8, reward: 60 },
+  { id: "slimes", title: "Side: clear 5 slimes", kind: "slime", goal: 5, reward: 50 },
+  { id: "wraiths", title: "Side: banish 3 wraiths", kind: "wraith", goal: 3, reward: 90 },
+  { id: "biomefoes", title: "Side: rout 4 frost/dune foes", kind: "biomefoe", goal: 4, reward: 110 },
+  { id: "explorer", title: "Side: visit 8 landmarks", kind: "visit", goal: 8, reward: 80 },
+];
+
+// Four choices (press 1/2 when offered by Mira, Tobin, Yara, Omar).
+export const CHOICES = [
+  { npc: "mira", title: "Mira's sunherbs", a: "Share them with the village (kind)", b: "Sell them at market (+80 coins)" },
+  { npc: "tobin", title: "The thornwolf den", a: "Spare the den (mercy)", b: "Clear it for bounty (+80 coins)" },
+  { npc: "yara", title: "Frostpeak beacon oil", a: "Light the beacon (kind)", b: "Save the oil (+2 potions)" },
+  { npc: "omar", title: "The dune scorpion", a: "Free it to the dunes (mercy)", b: "Harvest its venom (+100 coins)" },
+];
+
+// Five endings, decided by kindness, shards, side quests and coin.
+export const ENDINGS = [
+  { id: "dawnkeeper", title: "Ending 1/5 · Dawnkeeper", text: "Kind, thorough, and bright: every coast lantern answers yours." },
+  { id: "hearth", title: "Ending 2/5 · Hearthkeeper", text: "The villages keep your name by their fires all winter." },
+  { id: "warden", title: "Ending 3/5 · Warden of Roads", text: "Cart roads and sail routes stay safe under your watch." },
+  { id: "merchant", title: "Ending 4/5 · Lantern Merchant", text: "The coast shines — and so does your coin purse." },
+  { id: "ember", title: "Ending 5/5 · Last Ember", text: "The shrine burns, but the vale remembers a colder Keeper." },
+];
+
 export const ENEMY_TYPES = {
   slime: { hp: 26, speed: 52, dmg: 6, xp: 14, coins: 5, radius: 20, aggro: 240 },
   wolf: { hp: 44, speed: 118, dmg: 10, xp: 26, coins: 9, radius: 22, aggro: 330 },
   wraith: { hp: 58, speed: 84, dmg: 13, xp: 40, coins: 16, radius: 21, aggro: 360 },
+  frostimp: { hp: 50, speed: 102, dmg: 11, xp: 34, coins: 14, radius: 20, aggro: 340 },
+  scorpion: { hp: 62, speed: 96, dmg: 14, xp: 38, coins: 18, radius: 23, aggro: 350 },
   golem: { hp: 340, speed: 46, dmg: 22, xp: 220, coins: 120, radius: 52, aggro: 520 },
 };
 
@@ -151,6 +207,8 @@ export const SPAWNS = [
   ["wraith", "cave", 5, 360],
   ["wraith", "shrine", 4, 420],
   ["slime", "harbor", 3, 300],
+  ["frostimp", "frostpeak", 6, 420],
+  ["scorpion", "dunes", 6, 460],
 ];
 
 export const SHRINE_LANTERNS = [
@@ -165,6 +223,15 @@ export const BOSS_SPAWN = { x: 2300, y: 880 };
 // southern sea (and Mirror Lake) with WASD, dock again with E near shore.
 export const BOAT_START = { x: 1010, y: 2332 };
 export const PIER = { x: 946, y0: 2128, y1: 2368 };
+
+// The rideable Lantern Cart parked in Ember Village, plus traffic carts
+// that trundle the roads between settlements.
+export const CART_START = { x: 790, y: 1510 };
+export const TRAFFIC = [
+  ["village", "market", 0.0], ["market", "lake", 0.35],
+  ["village", "harbor", 0.6], ["windmill", "lake", 0.2],
+  ["falls", "dunes", 0.5], ["tower", "frostpeak", 0.75],
+];
 
 // A tiny seeded RNG so the vale is the same vale on every visit.
 export function makeRng(seed) {
