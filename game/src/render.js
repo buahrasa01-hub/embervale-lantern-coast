@@ -475,6 +475,17 @@ export function drawPickup(ctx, p, t) {
     ctx.beginPath();
     ctx.arc(p.x, p.y - 12 + bob, 5, 0, TAU);
     ctx.fill();
+  } else if (p.kind === "shard") {
+    lanternGlow(ctx, p.x, p.y - 10 + bob, 42, 0.8);
+    ctx.fillStyle = "#ffd873";
+    ctx.strokeStyle = "#8a6a1c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - 26 + bob);
+    ctx.lineTo(p.x + 9, p.y - 10 + bob);
+    ctx.lineTo(p.x, p.y + 6 + bob);
+    ctx.lineTo(p.x - 9, p.y - 10 + bob);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
   } else {
     lanternGlow(ctx, p.x, p.y - 6 + bob, 34, 0.5);
     drawCrystal(ctx, { x: p.x, y: p.y + bob, s: 17 }, t);
@@ -660,6 +671,19 @@ export function drawNpc(ctx, npc, t, near) {
   ctx.fillRect(npc.x - w / 2, npc.y + 30, w, 19);
   ctx.fillStyle = "#fff7dd";
   ctx.fillText(npc.name, npc.x, npc.y + 44);
+}
+
+// Ambient townsfolk ambling their lanes (no name plate: the named four
+// keep theirs). Position is a slow deterministic loop around home.
+export function townsfolkPos(f, t, i) {
+  return {
+    x: f.x + Math.cos(t * 0.11 + i * 1.7) * 86,
+    y: f.y + Math.sin(t * 0.09 + i * 2.3) * 52,
+  };
+}
+export function drawTownsfolk(ctx, f, t, i) {
+  const p = townsfolkPos(f, t, i);
+  person(ctx, p.x, p.y, f.color, f.color, t + i * 3, true, 1.22);
 }
 
 export function drawEnemy(ctx, e, t) {
@@ -923,7 +947,7 @@ export function drawHud(ctx, state) {
   bar(ctx, 34, 74, 228, 10, p.xp / p.xpNext, "#7fc3d9");
   ctx.fillStyle = "#dfe9f5";
   ctx.font = "13px Georgia, serif";
-  ctx.fillText(`🪙 ${p.coins}   ❀ ${p.herbs}   ◆ ${p.crystals}   🧪 ${p.potions} (Q)`, 34, 106);
+  ctx.fillText(`🪙 ${p.coins}  ❀ ${p.herbs}  ◆ ${p.crystals}  ✦ ${p.shards ?? 0}/24  🧪 ${p.potions} (Q)`, 34, 106);
 
   // Quest tracker with the objective's distance.
   panel(ctx, VIEW_W - 372, 16, 354, 92);
@@ -952,7 +976,7 @@ export function drawHud(ctx, state) {
   const ph = state.dayPhase ?? 0.78;
   const phaseName = ph < 0.12 ? "🌙 Night" : ph < 0.3 ? "🌅 Dawn"
     : ph < 0.62 ? "☀ Day" : ph < 0.88 ? "🌇 Golden hour" : "🌆 Dusk";
-  if (!state.dialogue) panel(ctx, 18, VIEW_H - 64, 430, 46);
+  if (!state.dialogue) panel(ctx, 18, VIEW_H - 64, 356, 46);
   if (!state.dialogue) {
     ctx.fillStyle = "#ffd873";
     ctx.font = "bold 14px Georgia, serif";
@@ -960,8 +984,8 @@ export function drawHud(ctx, state) {
     ctx.fillStyle = "#dfe9f5";
     ctx.font = "13px Georgia, serif";
     ctx.fillText(state.boat?.aboard
-      ? "WASD sail · Shift full sail · E dock · M map"
-      : "WASD walk · Shift sprint · Click sword · E talk/sail · M map", 150, VIEW_H - 36);
+      ? "WASD sail · E dock · M map"
+      : "WASD · Shift sprint · Click sword", 148, VIEW_H - 36);
   }
   // Context prompt (boat boarding etc.).
   if (state.prompt) {
@@ -1084,6 +1108,28 @@ function mapIcon(ctx, id, x, y, s) {
       ctx.quadraticCurveTo(7, -1 + i * 8, 15, -6 + i * 8);
       ctx.stroke();
     }
+  } else if (id === "market") {
+    ctx.fillStyle = "#b85d7a";
+    ctx.beginPath(); ctx.moveTo(-16, -4); ctx.lineTo(0, -16); ctx.lineTo(16, -4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#e8d7b5"; ctx.fillRect(-12, -4, 24, 16);
+    ctx.fillStyle = "#ffd873"; ctx.fillRect(-3, 2, 6, 6);
+  } else if (id === "ruins") {
+    ctx.fillStyle = "#9a958a";
+    ctx.fillRect(-14, -8, 7, 20); ctx.fillRect(-3, -16, 7, 28); ctx.fillRect(8, -4, 7, 16);
+    ctx.fillStyle = "#7d7a74"; ctx.fillRect(-16, -18, 32, 5);
+  } else if (id === "tower") {
+    ctx.fillStyle = "#8f8b82"; ctx.fillRect(-7, -14, 14, 28);
+    ctx.fillStyle = "#a34a3a";
+    ctx.beginPath(); ctx.moveTo(-11, -14); ctx.lineTo(0, -24); ctx.lineTo(11, -14); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#ffd873"; ctx.fillRect(-3, -8, 6, 7);
+  } else if (id === "falls") {
+    ctx.strokeStyle = "#5ea6c4"; ctx.lineWidth = 3.4;
+    for (const dx of [-9, 0, 9]) {
+      ctx.beginPath(); ctx.moveTo(dx, -16);
+      ctx.quadraticCurveTo(dx + 4, 0, dx, 12); ctx.stroke();
+    }
+    ctx.fillStyle = "#8fd0e4";
+    ctx.beginPath(); ctx.ellipse(0, 14, 15, 5, 0, 0, TAU); ctx.fill();
   } else { // grove
     ctx.fillStyle = "#f2c94c";
     for (let i = 0; i < 6; i++) {
@@ -1117,8 +1163,28 @@ function paintMapBase(ctx, x, y, w, h, detailed) {
       5 + rnd() * 22, rnd() * 3, 0, TAU);
     ctx.fill();
   }
+  if (detailed) {
+    // Patchwork fields and meadows so the vale reads as lived-in land,
+    // not empty green: wheat, fallow and pasture plots around the routes.
+    const plots = ["rgba(222,184,92,0.28)", "rgba(176,150,84,0.25)",
+      "rgba(126,168,84,0.3)", "rgba(196,170,96,0.24)"];
+    for (let i = 0; i < 46; i++) {
+      const px = x + rnd() * w * 0.94;
+      const py = y + rnd() * h * 0.8;
+      if (py > sy(2180)) continue;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate((rnd() - 0.5) * 0.7);
+      ctx.fillStyle = plots[i % plots.length];
+      ctx.fillRect(-26 - rnd() * 34, -13 - rnd() * 16, 52 + rnd() * 68, 26 + rnd() * 32);
+      ctx.strokeStyle = "rgba(110,88,48,0.35)";
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-26, -13, 52, 26);
+      ctx.restore();
+    }
+  }
   // Forest clusters + highland mountains.
-  const treeN = detailed ? 150 : 34;
+  const treeN = detailed ? 340 : 34;
   for (let i = 0; i < treeN; i++) {
     const tx = x + rnd() * w * 0.96;
     const ty = y + rnd() * h * 0.86;
@@ -1268,6 +1334,16 @@ export function drawFullMap(ctx, state) {
   ctx.lineTo(sx(target.x), sy(target.y));
   ctx.stroke();
   ctx.setLineDash([]);
+  // Region names in faded cartouche lettering, under the medallions.
+  ctx.textAlign = "center";
+  ctx.fillStyle = "rgba(74,56,32,0.78)";
+  ctx.font = "italic bold 21px Georgia, serif";
+  ctx.fillText("T h e   T h o r n w o o d", sx(820), sy(430));
+  ctx.fillText("C r y s t a l   H i g h l a n d s", sx(2620), sy(330));
+  ctx.fillText("W i n d m i l l   F i e l d s", sx(1560), sy(1420));
+  ctx.fillStyle = "rgba(247,236,210,0.75)";
+  ctx.font = "italic bold 23px Georgia, serif";
+  ctx.fillText("~  T h e   L a n t e r n   C o a s t  ~", sx(1700), sy(2405));
   // Landmark medallions with pictorial icons + parchment labels.
   ctx.textAlign = "center";
   for (const l of LANDMARKS) {
@@ -1696,8 +1772,10 @@ export function drawLandmarkSigns(ctx, cam, vw, vh) {
   ctx.textAlign = "center";
   for (const l of LANDMARKS) {
     const off = {
-      lighthouse: [0, 152], windmill: [0, 150], harbor: [-196, 66],
-      village: [0, 182], lake: [0, 222], shrine: [-308, 118], cave: [0, 128],
+      windmill: [0, 150], harbor: [-196, 66],
+      village: [0, 182], lake: [-420, 40], shrine: [-308, 118], cave: [0, 128],
+      lighthouse: [130, 152], market: [0, 120], ruins: [0, 110],
+      tower: [0, 130], falls: [0, 120],
     }[l.id] || [0, 96];
     const sx = l.x + off[0];
     const sy = l.y + off[1];

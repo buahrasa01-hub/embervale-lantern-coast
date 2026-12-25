@@ -3,14 +3,14 @@
 
 import {
   VIEW_W, VIEW_H, WORLD_W, WORLD_H, NPCS, QUESTS, ENEMY_TYPES, SPAWNS,
-  SHRINE_LANTERNS, BOSS_SPAWN, HOUSES, BOAT_START, PIER, landmark, makeRng, clamp, dist,
+  SHRINE_LANTERNS, BOSS_SPAWN, HOUSES, TOWNSFOLK, BOAT_START, PIER, landmark, makeRng, clamp, dist,
 } from "./config.js";
 import { paintTerrain, scatter, makePickups } from "./world.js";
 import {
   drawHouse, drawWindmill, drawLighthouse, drawShrine, drawCave, drawTree,
   drawRock, drawCrystal, drawPickup, drawPlayer, drawNpc, drawEnemy,
   drawAmbient, drawHud, drawFullMap, drawTitle, drawVignette,
-  drawHarbor, drawBoat, drawLandmarkSigns, drawLighting,
+  drawHarbor, drawBoat, drawLandmarkSigns, drawLighting, drawTownsfolk, townsfolkPos,
 } from "./render.js";
 
 const canvas = document.getElementById("game");
@@ -42,7 +42,7 @@ const state = {
   enemies: [],
   player: {
     x: 620, y: 1560, hp: 100, maxHp: 100, level: 1, xp: 0, xpNext: 60,
-    coins: 12, herbs: 0, crystals: 0, potions: 2,
+    coins: 12, herbs: 0, crystals: 0, shards: 0, potions: 2,
     aim: 0, swingT: 0, swingCd: 0, hurtT: 0, moving: false, face: 1,
   },
 };
@@ -449,6 +449,11 @@ function update(dt) {
         burst(item.x, item.y - 10, "#f2c94c", 16, 120);
         floater(item.x, item.y - 40, "+1 sunherb", "#ffe9a8");
         questProgress("herb");
+      } else if (item.kind === "shard") {
+        p.shards++;
+        p.coins += 5;
+        burst(item.x, item.y - 10, "#ffd873", 20, 140);
+        floater(item.x, item.y - 40, `✦ lantern shard ${p.shards}/24`, "#ffe9a8");
       } else {
         p.crystals++;
         burst(item.x, item.y - 10, "#b48ce0", 16, 120);
@@ -589,6 +594,12 @@ function draw() {
         c.y < cam.y - 70 || c.y > cam.y + vh + 70) continue;
     drawables.push({ y: c.y, fn: () => drawCrystal(ctx, c, state.t) });
   }
+  TOWNSFOLK.forEach((f, i) => {
+    const fp = townsfolkPos(f, state.t, i);
+    if (fp.x < cam.x - 80 || fp.x > cam.x + vw + 80 ||
+        fp.y < cam.y - 100 || fp.y > cam.y + vh + 80) return;
+    drawables.push({ y: fp.y, fn: () => drawTownsfolk(ctx, f, state.t, i) });
+  });
   const near = state.mode === "play" ? nearestNpc() : null;
   if (state.mode === "play") {
     for (const npc of NPCS) {
@@ -685,10 +696,10 @@ function stageShot(name) {
   state.t = 8.2;
   if (name === "harbor") {
     // Aboard the Lantern Boat, sailing east past pier, harbor and lighthouse.
-    state.zoom = 0.85;
+    state.zoom = 0.8;
     state.boat.aboard = true;
-    state.boat.x = 1082;
-    state.boat.y = 2352;
+    state.boat.x = 1168;
+    state.boat.y = 2386;
     state.boat.angle = -0.05;
     p.x = state.boat.x;
     p.y = state.boat.y - 14;
@@ -699,6 +710,7 @@ function stageShot(name) {
     p.coins = 96;
     p.herbs = 5;
     p.crystals = 2;
+    p.shards = 9;
     state.questIndex = 2;
     state.questCount = 2;
     toast("⛵ Sailing the Lantern Coast — E to dock");
@@ -709,7 +721,7 @@ function stageShot(name) {
       });
     }
   } else if (name === "village") {
-    state.zoom = 1.06;
+    state.zoom = 1.14;
     p.x = 606;
     p.y = 1576;
     p.aim = -0.45;
@@ -725,9 +737,9 @@ function stageShot(name) {
   } else if (name === "combat") {
     // Zoomed out: Windmill Hill left, the shrine and Stone Warden right,
     // the keeper mid-swing against thornwolves between them.
-    state.zoom = 0.76;
-    p.x = 2012;
-    p.y = 1076;
+    state.zoom = 0.72;
+    p.x = 2076;
+    p.y = 984;
     p.aim = -0.18;
     p.swingT = 0.13;
     p.moving = true;
@@ -737,13 +749,14 @@ function stageShot(name) {
     p.coins = 212;
     p.herbs = 5;
     p.crystals = 4;
+    p.shards = 17;
     p.potions = 3;
     state.questIndex = 4;
     state.questCount = 0;
     state.lit = [true, true, true];
     const boss = state.enemies.find((e) => e.kind === "golem");
-    boss.x = 2284;
-    boss.y = 1072;
+    boss.x = 2348;
+    boss.y = 968;
     boss.hp = 218;
     boss.awake = true;
     boss.slamT = 0.46;
@@ -777,7 +790,8 @@ function stageShot(name) {
   }
   update(0.016);
   // update() advances the clock a hair; pin the staged light again.
-  state.dayPhase = 0.78;
+  // Varied light per frame: night harbor, golden village, noon boss.
+  state.dayPhase = name === "harbor" ? 0.95 : name === "combat" ? 0.5 : 0.78;
   if (name === "harbor") state.toastT = 4.2;
 }
 

@@ -387,5 +387,17 @@ export function makePickups() {
       taken: false,
     });
   }
+  // 24 lantern shards scattered two per landmark: the vale's collectible,
+  // each worth coin and a point of light in the HUD counter.
+  for (const l of LANDMARKS) {
+    for (let i = 0; i < 2; i++) {
+      pickups.push({
+        kind: "shard",
+        x: l.x + (rng() - 0.5) * 520,
+        y: l.y + (rng() - 0.5) * 380,
+        taken: false,
+      });
+    }
+  }
   return pickups;
 }

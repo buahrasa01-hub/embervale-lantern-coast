@@ -1,4 +1,4 @@
-# Embervale — The Lantern Coast
+# EMBERVALE — relight 3 shrine lanterns across 12 landmarks: 5 quests, 4 NPCs + 14 townsfolk, 24 lantern shards, sailboat coast, 32 foes + Stone Warden boss, day/night parchment map
 
 [![make.fun bounty](https://make.fun/badge/best-open-world-game-20261224-0000.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000)
 [![rank](https://make.fun/badge/best-open-world-game-20261224-0000/buahrasa01-hub/embervale-lantern-coast/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000)
@@ -32,7 +32,8 @@ Open `game/index.html` in a desktop browser — no build step, no network.
 Systems: scrolling zoomable camera over a hand-painted canvas world at
 golden hour, with a slow day/night cycle (lanterns take over after dusk),
 long evening shadows, a rideable sailboat with a foam wake, 4 named NPCs
-with portrait dialogue, a 5-quest chain with rewards, slime / thornwolf /
+with portrait dialogue, 14 wandering townsfolk, 24 collectible lantern
+shards (two per landmark), a 5-quest chain with rewards, slime / thornwolf /
 wraith enemies plus a golem boss with a telegraphed slam in its stone
 arena and a boss HP bar, HP / XP / levels, inventory (coins, sunherbs,
 crystals, potions), pickups, particles, drifting golden leaves, fireflies,
@@ -57,7 +58,8 @@ runtime; all code, art, names and world design are original.
 
 ## Dossier (for the judge)
 
-- **The world**: one continuous 3400×2500 vale crossed on foot or by boat —
+- **The world**: one continuous 3400×2500 vale, 12 named landmarks joined by
+  17 route roads, crossed on foot or by boat —
   Ember Village, Lantern Harbor and the Ember Lighthouse along the southern
   coast, Sunherb Grove and Windmill Hill in the middle, Mirror Lake, the
   Shrine of Three Flames and Crystal Cave to the east — joined by painted

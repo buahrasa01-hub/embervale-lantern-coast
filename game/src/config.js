@@ -17,6 +17,10 @@ export const LANDMARKS = [
   { id: "cave", name: "Crystal Cave", x: 2900, y: 520, icon: "◆" },
   { id: "lake", name: "Mirror Lake", x: 1750, y: 1750, icon: "≈" },
   { id: "grove", name: "Sunherb Grove", x: 1050, y: 760, icon: "❀" },
+  { id: "market", name: "Lantern Market", x: 980, y: 1680, icon: "⚖" },
+  { id: "ruins", name: "Old Ember Ruins", x: 420, y: 760, icon: "♜" },
+  { id: "tower", name: "Watchtower", x: 1960, y: 560, icon: "♞" },
+  { id: "falls", name: "Mirror Falls", x: 2140, y: 1500, icon: "≋" },
 ];
 
 export const landmark = (id) => LANDMARKS.find((l) => l.id === id);
@@ -33,6 +37,25 @@ export const ROUTES = [
   ["harbor", "lighthouse"],
   ["shrine", "cave"],
   ["shrine", "lake"],
+  ["village", "market"],
+  ["market", "lake"],
+  ["grove", "ruins"],
+  ["windmill", "tower"],
+  ["tower", "shrine"],
+  ["lake", "falls"],
+  ["falls", "shrine"],
+];
+
+// Fourteen townsfolk who wander the village, market and harbor lanes so
+// the vale reads lived-in; each ambles around a home point on a slow loop.
+export const TOWNSFOLK = [
+  { x: 560, y: 1460, color: "#7a9e43" }, { x: 700, y: 1620, color: "#b85d7a" },
+  { x: 820, y: 1520, color: "#4d7fb8" }, { x: 620, y: 1700, color: "#c98a3d" },
+  { x: 930, y: 1640, color: "#8c5aa8" }, { x: 1030, y: 1720, color: "#3f8e7a" },
+  { x: 980, y: 1580, color: "#a34a3a" }, { x: 1080, y: 1620, color: "#5da85d" },
+  { x: 860, y: 2020, color: "#33404f" }, { x: 1020, y: 2080, color: "#b06a2c" },
+  { x: 1180, y: 2020, color: "#7a4a8c" }, { x: 760, y: 2100, color: "#3f6d8e" },
+  { x: 480, y: 1580, color: "#8c3f4d" }, { x: 1120, y: 1760, color: "#6e8c3a" },
 ];
 
 export const HOUSES = [
@@ -62,14 +85,14 @@ export const NPCS = [
     ],
   },
   {
-    id: "sella", name: "Sella the Keeper", x: 1332, y: 2148, color: "#4d7fb8",
+    id: "sella", name: "Sella the Keeper", x: 1276, y: 2148, color: "#4d7fb8",
     lines: [
       "My lighthouse still burns, but the shrine flames are out. Light the three lanterns.",
       "The Stone Warden wakes when the third flame catches. Bring potions — Q drinks one.",
     ],
   },
   {
-    id: "pip", name: "Pip the Fisher", x: 884, y: 2176, color: "#b85d7a",
+    id: "pip", name: "Pip the Fisher", x: 816, y: 2176, color: "#b85d7a",
     lines: [
       "Mirror Lake crystals fetch good coin. Slimes guard the shallows, mind your boots.",
       "Press M for the full map. The golden route always points at your task.",
