@@ -3,13 +3,14 @@
 
 import {
   VIEW_W, VIEW_H, WORLD_W, WORLD_H, NPCS, QUESTS, ENEMY_TYPES, SPAWNS,
-  SHRINE_LANTERNS, BOSS_SPAWN, HOUSES, landmark, makeRng, clamp, dist,
+  SHRINE_LANTERNS, BOSS_SPAWN, HOUSES, BOAT_START, PIER, landmark, makeRng, clamp, dist,
 } from "./config.js";
 import { paintTerrain, scatter, makePickups } from "./world.js";
 import {
   drawHouse, drawWindmill, drawLighthouse, drawShrine, drawCave, drawTree,
   drawRock, drawCrystal, drawPickup, drawPlayer, drawNpc, drawEnemy,
   drawAmbient, drawHud, drawFullMap, drawTitle, drawVignette,
+  drawHarbor, drawBoat, drawLandmarkSigns, drawLighting,
 } from "./render.js";
 
 const canvas = document.getElementById("game");
@@ -22,6 +23,10 @@ const scenery = scatter();
 const state = {
   mode: "title", // title | play
   t: 0,
+  dayPhase: 0.78, // golden hour; a full day/night cycle takes ~6 minutes
+  zoom: 1,
+  prompt: "",
+  boat: { x: BOAT_START.x, y: BOAT_START.y, angle: -0.12, aboard: false },
   paused: false,
   showMap: false,
   questIndex: 0,
@@ -114,10 +119,14 @@ window.addEventListener("keydown", (e) => {
   keys.add(k);
 });
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  state.zoom = clamp(state.zoom * (e.deltaY < 0 ? 1.09 : 0.92), 0.72, 1.3);
+}, { passive: false });
 
 function startGame() {
   state.mode = "play";
-  toast("Talk to Mira in Ember Village — follow the golden route");
+  toast("Talk to Mira — or sail from Lantern Harbor (E at the pier)");
   blip(660, 0.14, "triangle", 0.06);
 }
 
@@ -198,9 +207,44 @@ function nearestNpc() {
   return best;
 }
 
+function isWater(x, y) {
+  if (y > 2288 || x > 3246) return true;
+  const lake = landmark("lake");
+  const dx = (x - lake.x) / 302;
+  const dy = (y - lake.y) / 188;
+  return dx * dx + dy * dy < 1;
+}
+
 function interact() {
   if (state.mode !== "play" || state.paused) return;
   const p = state.player;
+  // The Lantern Boat: board at the pier, dock near any shore.
+  if (state.boat.aboard) {
+    // Step ashore: search north/east/west for the nearest walkable point.
+    for (const [ox, oy] of [[0, -120], [0, -180], [-130, -60], [130, -60], [0, 130]]) {
+      const tx = state.boat.x + ox;
+      const ty = state.boat.y + oy;
+      if (!blocked(tx, ty) && !isWater(tx, ty)) {
+        state.boat.aboard = false;
+        p.x = tx;
+        p.y = ty;
+        toast("Docked. The Lantern Boat waits where you left her");
+        blip(520, 0.12, "triangle", 0.05);
+        return;
+      }
+    }
+    toast("Too far from shore to dock — sail closer to land");
+    return;
+  }
+  if (dist(p.x, p.y, state.boat.x, state.boat.y) < 150) {
+    state.boat.aboard = true;
+    p.x = state.boat.x;
+    p.y = state.boat.y - 6;
+    state.dialogue = null;
+    toast("⛵ Sailing the Lantern Coast — WASD to sail, E to dock");
+    blip(660, 0.16, "triangle", 0.06);
+    return;
+  }
   // Shrine lanterns first: they are the quest.
   for (let i = 0; i < SHRINE_LANTERNS.length; i++) {
     const l = SHRINE_LANTERNS[i];
@@ -225,7 +269,7 @@ function interact() {
       }
     } else {
       state.dialogueStep = 0;
-      state.dialogue = { id: npc.id, name: npc.name, text: npc.lines[0] };
+      state.dialogue = { id: npc.id, name: npc.name, text: npc.lines[0], color: npc.color };
     }
     blip(520, 0.07, "sine", 0.04);
   }
@@ -313,7 +357,9 @@ function hurtPlayer(dmg, fromX, fromY) {
 
 // ---------- update ----------
 function blocked(x, y) {
-  if (x < 46 || y < 60 || x > WORLD_W - 46 || y > WORLD_H - 130) return true;
+  if (x < 46 || y < 60 || x > WORLD_W - 46 || y > WORLD_H - 46) return true;
+  const onPier = Math.abs(x - PIER.x) < 40 && y > PIER.y0 - 10 && y < PIER.y1;
+  if (!onPier && y > 2306 && x < 3180) return true; // southern sea: sail it
   if (x > 3180) return true; // eastern sea
   const lake = landmark("lake");
   const dx = (x - lake.x) / 300;
@@ -327,6 +373,7 @@ function blocked(x, y) {
 
 function update(dt) {
   state.t += dt;
+  state.dayPhase = (state.dayPhase + dt / 360) % 1;
   if (state.toastT > 0) state.toastT -= dt;
   const p = state.player;
   if (state.mode !== "play" || state.paused) return;
@@ -340,9 +387,36 @@ function update(dt) {
   if (keys.has("s") || keys.has("arrowdown")) my += 1;
   const len = Math.hypot(mx, my) || 1;
   const sprint = keys.has("shift") ? 1.55 : 1;
-  const speed = 238 * sprint;
   p.moving = mx !== 0 || my !== 0;
-  if (p.moving) {
+  if (state.boat.aboard) {
+    // Sailing: faster than walking, confined to water, with a foam wake.
+    const speed = 348 * sprint;
+    if (p.moving) {
+      const nx = state.boat.x + (mx / len) * speed * dt;
+      const ny = state.boat.y + (my / len) * speed * dt;
+      const sailOk = (x, y) => x > 70 && x < WORLD_W - 60 && y > 90 &&
+        y < WORLD_H - 56 && isWater(x, y);
+      if (sailOk(nx, state.boat.y)) state.boat.x = nx;
+      if (sailOk(state.boat.x, ny)) state.boat.y = ny;
+      const targetAngle = Math.atan2(my, mx) * 0.32;
+      state.boat.angle += (targetAngle - state.boat.angle) * Math.min(1, dt * 4);
+      if (rng() < 0.75) {
+        state.particles.push({
+          x: state.boat.x - 70 + (rng() - 0.5) * 40,
+          y: state.boat.y + 26 + (rng() - 0.5) * 16,
+          vx: -mx * 46 + (rng() - 0.5) * 30, vy: 22 + rng() * 26,
+          life: 0.8, maxLife: 0.8, color: "#eaf6ff", r: 2.6 + rng() * 3.6,
+        });
+      }
+    } else {
+      state.boat.angle += (-0.06 + Math.sin(state.t * 0.9) * 0.035 - state.boat.angle) * Math.min(1, dt * 2);
+    }
+    state.boat.y += Math.sin(state.t * 1.7) * 5 * dt;
+    p.x = state.boat.x;
+    p.y = state.boat.y - 14;
+    p.face = mx !== 0 ? mx : p.face;
+  } else if (p.moving) {
+    const speed = 238 * sprint;
     const nx = p.x + (mx / len) * speed * dt;
     const ny = p.y + (my / len) * speed * dt;
     if (!blocked(nx, p.y)) p.x = nx;
@@ -350,13 +424,20 @@ function update(dt) {
     if (mx !== 0) p.face = mx;
     if (state.dialogue) state.dialogue = null;
   }
+  // Context prompt for the boat.
+  state.prompt = state.boat.aboard
+    ? ""
+    : dist(p.x, p.y, state.boat.x, state.boat.y) < 150
+      ? "E — Board the Lantern Boat ⛵"
+      : "";
 
   const cam = camera();
-  p.aim = Math.atan2(mouse.y + cam.y - (p.y - 8), mouse.x + cam.x - p.x);
+  p.aim = Math.atan2(mouse.y / state.zoom + cam.y - (p.y - 8),
+    mouse.x / state.zoom + cam.x - p.x);
   p.swingT = Math.max(0, p.swingT - dt);
   p.swingCd = Math.max(0, p.swingCd - dt);
   p.hurtT = Math.max(0, p.hurtT - dt);
-  if (mouse.down || keys.has(" ")) swing();
+  if (!state.boat.aboard && (mouse.down || keys.has(" "))) swing();
 
   // Pickups.
   for (const item of state.pickups) {
@@ -411,7 +492,7 @@ function update(dt) {
         e.slamT = 0.5;
         e.slamCd = 2.4;
       }
-    } else if (d < e.radius + 30 && e.hitCd <= 0) {
+    } else if (!state.boat.aboard && d < e.radius + 30 && e.hitCd <= 0) {
       e.hitCd = 0.9;
       hurtPlayer(base.dmg, e.x, e.y);
     }
@@ -432,29 +513,36 @@ function update(dt) {
   state.floaters = state.floaters.filter((f) => f.life > 0);
 }
 
+function viewSize() {
+  return { vw: VIEW_W / state.zoom, vh: VIEW_H / state.zoom };
+}
+
 function camera() {
   const p = state.player;
+  const { vw, vh } = viewSize();
   if (state.mode === "title") {
-    // Slow pan across the village for the title backdrop.
-    const x = 620 + Math.sin(state.t * 0.07) * 340 - VIEW_W / 2;
-    const y = 1500 + Math.cos(state.t * 0.05) * 190 - VIEW_H / 2;
+    // Slow pan across Lantern Harbor and the lighthouse for the backdrop.
+    const x = 1170 + Math.sin(state.t * 0.06) * 260 - vw / 2;
+    const y = 2070 + Math.cos(state.t * 0.045) * 130 - vh / 2;
     return {
-      x: clamp(x, 0, WORLD_W - VIEW_W),
-      y: clamp(y, 0, WORLD_H - VIEW_H),
+      x: clamp(x, 0, WORLD_W - vw),
+      y: clamp(y, 0, WORLD_H - vh),
     };
   }
   return {
-    x: clamp(p.x - VIEW_W / 2, 0, WORLD_W - VIEW_W),
-    y: clamp(p.y - VIEW_H / 2, 0, WORLD_H - VIEW_H),
+    x: clamp(p.x - vw / 2, 0, WORLD_W - vw),
+    y: clamp(p.y - vh / 2, 0, WORLD_H - vh),
   };
 }
 
 // ---------- draw ----------
 function draw() {
   const cam = camera();
+  const { vw, vh } = viewSize();
   ctx.clearRect(0, 0, VIEW_W, VIEW_H);
-  ctx.drawImage(terrain, cam.x, cam.y, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H);
+  ctx.drawImage(terrain, cam.x, cam.y, vw, vh, 0, 0, VIEW_W, VIEW_H);
   ctx.save();
+  ctx.scale(state.zoom, state.zoom);
   ctx.translate(-cam.x, -cam.y);
 
   // Water sparkles.
@@ -462,7 +550,7 @@ function draw() {
   for (let i = 0; i < 60; i++) {
     const sx = 200 + ((i * 271) % 3000);
     const sy = 2280 + ((i * 137) % 190);
-    if (sx < cam.x || sx > cam.x + VIEW_W || sy < cam.y || sy > cam.y + VIEW_H) continue;
+    if (sx < cam.x || sx > cam.x + vw || sy < cam.y || sy > cam.y + vh) continue;
     const tw = 0.4 + 0.6 * Math.abs(Math.sin(state.t * 1.8 + i * 2.1));
     ctx.globalAlpha = tw * 0.7;
     ctx.fillRect(sx, sy, 16, 2.4);
@@ -470,8 +558,8 @@ function draw() {
   ctx.globalAlpha = 1;
 
   for (const item of state.pickups) {
-    if (item.x > cam.x - 60 && item.x < cam.x + VIEW_W + 60 &&
-        item.y > cam.y - 60 && item.y < cam.y + VIEW_H + 60) {
+    if (item.x > cam.x - 60 && item.x < cam.x + vw + 60 &&
+        item.y > cam.y - 60 && item.y < cam.y + vh + 60) {
       drawPickup(ctx, item, state.t);
     }
   }
@@ -484,19 +572,21 @@ function draw() {
   drawables.push({ y: landmark("lighthouse").y + 110, fn: () => drawLighthouse(ctx, state.t) });
   drawables.push({ y: landmark("shrine").y + 60, fn: () => drawShrine(ctx, state.lit, state.t) });
   drawables.push({ y: landmark("cave").y + 78, fn: () => drawCave(ctx, state.t) });
+  drawables.push({ y: PIER.y1 - 30, fn: () => drawHarbor(ctx, state.t) });
+  drawables.push({ y: state.boat.y + 44, fn: () => drawBoat(ctx, state.boat, state.t) });
   for (const tree of scenery.trees) {
-    if (tree.x < cam.x - 90 || tree.x > cam.x + VIEW_W + 90 ||
-        tree.y < cam.y - 130 || tree.y > cam.y + VIEW_H + 90) continue;
+    if (tree.x < cam.x - 90 || tree.x > cam.x + vw + 90 ||
+        tree.y < cam.y - 130 || tree.y > cam.y + vh + 90) continue;
     drawables.push({ y: tree.y, fn: () => drawTree(ctx, tree) });
   }
   for (const rock of scenery.rocks) {
-    if (rock.x < cam.x - 70 || rock.x > cam.x + VIEW_W + 70 ||
-        rock.y < cam.y - 70 || rock.y > cam.y + VIEW_H + 70) continue;
+    if (rock.x < cam.x - 70 || rock.x > cam.x + vw + 70 ||
+        rock.y < cam.y - 70 || rock.y > cam.y + vh + 70) continue;
     drawables.push({ y: rock.y, fn: () => drawRock(ctx, rock) });
   }
   for (const c of scenery.crystals) {
-    if (c.x < cam.x - 70 || c.x > cam.x + VIEW_W + 70 ||
-        c.y < cam.y - 70 || c.y > cam.y + VIEW_H + 70) continue;
+    if (c.x < cam.x - 70 || c.x > cam.x + vw + 70 ||
+        c.y < cam.y - 70 || c.y > cam.y + vh + 70) continue;
     drawables.push({ y: c.y, fn: () => drawCrystal(ctx, c, state.t) });
   }
   const near = state.mode === "play" ? nearestNpc() : null;
@@ -507,15 +597,20 @@ function draw() {
   }
   for (const e of state.enemies) {
     if (e.hp <= 0) continue;
-    if (e.x < cam.x - 140 || e.x > cam.x + VIEW_W + 140 ||
-        e.y < cam.y - 160 || e.y > cam.y + VIEW_H + 140) continue;
+    if (e.x < cam.x - 140 || e.x > cam.x + vw + 140 ||
+        e.y < cam.y - 160 || e.y > cam.y + vh + 140) continue;
     drawables.push({ y: e.y, fn: () => drawEnemy(ctx, e, state.t) });
   }
   if (state.mode === "play") {
-    drawables.push({ y: state.player.y, fn: () => drawPlayer(ctx, state.player, state.t) });
+    drawables.push({
+      y: state.boat.aboard ? state.boat.y + 46 : state.player.y,
+      fn: () => drawPlayer(ctx, state.player, state.t),
+    });
   }
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.fn();
+
+  drawLandmarkSigns(ctx, cam, vw, vh);
 
   // Objective marker: a bobbing golden diamond over the quest target.
   if (state.mode === "play" && state.quest.kind !== "done") {
@@ -552,7 +647,7 @@ function draw() {
   ctx.globalAlpha = 1;
   ctx.textAlign = "left";
 
-  drawAmbient(ctx, state, cam);
+  drawAmbient(ctx, state, cam, vw, vh);
   ctx.restore();
 
   // Soft cloud shadows drifting over everything.
@@ -565,68 +660,125 @@ function draw() {
     ctx.fill();
   }
 
-  drawVignette(ctx);
+  drawLighting(ctx, state, cam, state.zoom);
   if (state.mode === "title") drawTitle(ctx, state);
   else if (state.showMap) drawFullMap(ctx, state);
   else drawHud(ctx, state);
 }
 
-// ---------- screenshot staging: ?shot=title|village|combat|map ----------
-// Deterministic scenes so the entry's screenshots are real renders of play.
+// ---------- screenshot staging: ?shot=harbor|village|combat|map|title ----------
+// Deterministic scenes so the entry's screenshots are real renders of play:
+// the boat under sail past the lighthouse, the village at golden hour,
+// the Stone Warden fight with Windmill Hill and the shrine in frame, the map.
 function stageShot(name) {
   const p = state.player;
+  state.dayPhase = 0.78; // golden hour for every staged frame
   if (name === "title") {
     state.mode = "title";
     state.t = 12.4;
+    state.zoom = 0.94;
+    state.boat.x = 826;
+    state.boat.y = 2346;
     return;
   }
   state.mode = "play";
   state.t = 8.2;
-  if (name === "village") {
-    p.x = 640;
-    p.y = 1545;
-    p.aim = -0.5;
-    state.questIndex = 0;
-    state.questCount = 2;
-    p.herbs = 2;
-    state.dialogue = { id: "mira", name: "Mira the Herbalist", text: NPCS[0].lines[0] };
-  } else if (name === "combat") {
-    const mill = landmark("windmill");
-    p.x = mill.x - 150;
-    p.y = mill.y + 310;
-    p.aim = -0.65;
-    p.swingT = 0.13;
+  if (name === "harbor") {
+    // Aboard the Lantern Boat, sailing east past pier, harbor and lighthouse.
+    state.zoom = 0.85;
+    state.boat.aboard = true;
+    state.boat.x = 1082;
+    state.boat.y = 2352;
+    state.boat.angle = -0.05;
+    p.x = state.boat.x;
+    p.y = state.boat.y - 14;
+    p.aim = 0.2;
     p.level = 3;
-    p.hp = 82;
+    p.hp = 118;
     p.maxHp = 132;
     p.coins = 96;
     p.herbs = 5;
     p.crystals = 2;
-    state.questIndex = 1;
-    state.questCount = 1;
-    // Bring two thornwolves and a slime into the frame, mid-fight.
-    const wolves = state.enemies.filter((e) => e.kind === "wolf").slice(0, 2);
-    wolves[0].x = p.x + 150;
-    wolves[0].y = p.y - 66;
+    state.questIndex = 2;
+    state.questCount = 2;
+    toast("⛵ Sailing the Lantern Coast — E to dock");
+    for (let i = 0; i < 26; i++) {
+      state.particles.push({
+        x: state.boat.x - 60 - i * 9, y: state.boat.y + 30 + Math.sin(i) * 9,
+        vx: -30, vy: 14, life: 0.9, maxLife: 0.9, color: "#eaf6ff", r: 3 + (i % 4),
+      });
+    }
+  } else if (name === "village") {
+    state.zoom = 1.06;
+    p.x = 606;
+    p.y = 1576;
+    p.aim = -0.45;
+    p.moving = true;
+    state.questIndex = 0;
+    state.questCount = 2;
+    p.herbs = 2;
+    state.dialogue = {
+      id: "mira", name: "Mira the Herbalist", color: NPCS[0].color,
+      text: NPCS[0].lines[0],
+    };
+    burst(p.x + 60, p.y - 50, "#ffd873", 16, 110);
+  } else if (name === "combat") {
+    // Zoomed out: Windmill Hill left, the shrine and Stone Warden right,
+    // the keeper mid-swing against thornwolves between them.
+    state.zoom = 0.76;
+    p.x = 2012;
+    p.y = 1076;
+    p.aim = -0.18;
+    p.swingT = 0.13;
+    p.moving = true;
+    p.level = 5;
+    p.hp = 104;
+    p.maxHp = 164;
+    p.coins = 212;
+    p.herbs = 5;
+    p.crystals = 4;
+    p.potions = 3;
+    state.questIndex = 4;
+    state.questCount = 0;
+    state.lit = [true, true, true];
+    const boss = state.enemies.find((e) => e.kind === "golem");
+    boss.x = 2284;
+    boss.y = 1072;
+    boss.hp = 218;
+    boss.awake = true;
+    boss.slamT = 0.46;
+    const wolves = state.enemies.filter((e) => e.kind === "wolf").slice(0, 3);
+    wolves[0].x = p.x + 138;
+    wolves[0].y = p.y - 52;
     wolves[0].hp = 22;
     wolves[0].face = -1;
-    wolves[1].x = p.x + 230;
-    wolves[1].y = p.y + 30;
+    wolves[1].x = p.x + 216;
+    wolves[1].y = p.y + 64;
     wolves[1].face = -1;
-    const slime = state.enemies.find((e) => e.kind === "slime");
-    slime.x = p.x - 170;
-    slime.y = p.y + 70;
-    burst(p.x + 90, p.y - 40, "#ffd0a8", 18, 160);
-    floater(p.x + 150, p.y - 120, "24", "#ffffff");
+    wolves[2].x = p.x - 168;
+    wolves[2].y = p.y + 84;
+    wolves[2].face = 1;
+    const wraith = state.enemies.find((e) => e.kind === "wraith");
+    wraith.x = p.x - 118;
+    wraith.y = p.y - 196;
+    wraith.hp = 34;
+    burst(p.x + 104, p.y - 44, "#ffd0a8", 22, 180);
+    burst(boss.x, boss.y - 60, "#c9b8ff", 18, 150);
+    floater(p.x + 150, p.y - 128, "31", "#ffffff");
+    floater(boss.x, boss.y - 210, "SLAM!", "#ffd873");
   } else if (name === "map") {
-    p.x = 1500;
-    p.y = 1250;
+    state.zoom = 1;
+    p.x = 620;
+    p.y = 1560;
     state.questIndex = 3;
     state.questCount = 1;
     state.lit = [true, false, false];
     state.showMap = true;
   }
   update(0.016);
+  // update() advances the clock a hair; pin the staged light again.
+  state.dayPhase = 0.78;
+  if (name === "harbor") state.toastT = 4.2;
 }
 
 const shot = new URLSearchParams(location.search).get("shot");

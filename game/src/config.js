@@ -12,7 +12,7 @@ export const LANDMARKS = [
   { id: "village", name: "Ember Village", x: 620, y: 1500, icon: "⌂" },
   { id: "harbor", name: "Lantern Harbor", x: 900, y: 2050, icon: "⚓" },
   { id: "windmill", name: "Windmill Hill", x: 1500, y: 1050, icon: "✦" },
-  { id: "lighthouse", name: "Ember Lighthouse", x: 2850, y: 1950, icon: "☀" },
+  { id: "lighthouse", name: "Ember Lighthouse", x: 1440, y: 2040, icon: "☀" },
   { id: "shrine", name: "Shrine of Three Flames", x: 2300, y: 700, icon: "♨" },
   { id: "cave", name: "Crystal Cave", x: 2900, y: 520, icon: "◆" },
   { id: "lake", name: "Mirror Lake", x: 1750, y: 1750, icon: "≈" },
@@ -30,9 +30,9 @@ export const ROUTES = [
   ["windmill", "shrine"],
   ["windmill", "lake"],
   ["lake", "harbor"],
-  ["lake", "lighthouse"],
+  ["harbor", "lighthouse"],
   ["shrine", "cave"],
-  ["shrine", "lighthouse"],
+  ["shrine", "lake"],
 ];
 
 export const HOUSES = [
@@ -41,8 +41,9 @@ export const HOUSES = [
   { x: 790, y: 1440, w: 116, h: 90, roof: "#3f6d8e", wall: "#e4d3ae" },
   { x: 520, y: 1600, w: 108, h: 86, roof: "#b06a2c", wall: "#efe0bd" },
   { x: 720, y: 1620, w: 124, h: 96, roof: "#8c3f4d", wall: "#e9d8b8" },
-  { x: 860, y: 1960, w: 110, h: 84, roof: "#3f6d8e", wall: "#e8d7b5" },
+  { x: 758, y: 1946, w: 110, h: 84, roof: "#3f6d8e", wall: "#e8d7b5" },
   { x: 1010, y: 2010, w: 96, h: 78, roof: "#a34a3a", wall: "#f0e2c4" },
+  { x: 1210, y: 1948, w: 92, h: 76, roof: "#33404f", wall: "#e8d7b5" },
 ];
 
 export const NPCS = [
@@ -61,14 +62,14 @@ export const NPCS = [
     ],
   },
   {
-    id: "sella", name: "Sella the Keeper", x: 2800, y: 2020, color: "#4d7fb8",
+    id: "sella", name: "Sella the Keeper", x: 1332, y: 2148, color: "#4d7fb8",
     lines: [
       "My lighthouse still burns, but the shrine flames are out. Light the three lanterns.",
       "The Stone Warden wakes when the third flame catches. Bring potions — Q drinks one.",
     ],
   },
   {
-    id: "pip", name: "Pip the Fisher", x: 950, y: 2100, color: "#b85d7a",
+    id: "pip", name: "Pip the Fisher", x: 884, y: 2176, color: "#b85d7a",
     lines: [
       "Mirror Lake crystals fetch good coin. Slimes guard the shallows, mind your boots.",
       "Press M for the full map. The golden route always points at your task.",
@@ -136,6 +137,11 @@ export const SHRINE_LANTERNS = [
 ];
 
 export const BOSS_SPAWN = { x: 2300, y: 880 };
+
+// The Lantern Boat moored at Lantern Harbor's pier: board with E, sail the
+// southern sea (and Mirror Lake) with WASD, dock again with E near shore.
+export const BOAT_START = { x: 1010, y: 2332 };
+export const PIER = { x: 946, y0: 2128, y1: 2368 };
 
 // A tiny seeded RNG so the vale is the same vale on every visit.
 export function makeRng(seed) {
