@@ -168,6 +168,15 @@ function questProgress(kind) {
       ? "✦ The Lantern Coast shines again — you win!"
       : `Quest complete! +${q.reward} coins · Next: ${next.title}`);
     if (next.kind === "boss") wakeBoss();
+    // Retroactive credit: lanterns lit (or the Warden felled) before their
+    // quest stage arrived still count, so exploring early never softlocks.
+    if (next.kind === "lantern") {
+      state.questCount = state.lit.filter(Boolean).length;
+      if (state.questCount >= next.goal) questProgress("lantern");
+    } else if (next.kind === "boss") {
+      const boss = state.enemies.find((e) => e.kind === "golem");
+      if (boss && boss.hp <= 0) questProgress("boss");
+    }
   } else {
     toast(`${q.title}: ${state.questCount} / ${q.goal}`);
   }
@@ -351,6 +360,7 @@ function hurtPlayer(dmg, fromX, fromY) {
     p.coins = Math.max(0, p.coins - 15);
     p.x = 620;
     p.y = 1560;
+    state.boat.aboard = false;
     toast("The lanterns carry you home to Ember Village (−15 coins)");
   }
 }
@@ -472,7 +482,8 @@ function update(dt) {
     e.hitCd = Math.max(0, e.hitCd - dt);
     const base = ENEMY_TYPES[e.kind];
     const d = dist(p.x, p.y, e.x, e.y);
-    const awake = e.kind !== "golem" || e.awake || d < 300;
+    // The Warden sleeps until the third shrine flame catches (wakeBoss).
+    const awake = e.kind !== "golem" || e.awake;
     if (awake && d < base.aggro && d > e.radius + 26) {
       const a = Math.atan2(p.y - e.y, p.x - e.x);
       e.x += Math.cos(a) * base.speed * dt;
@@ -489,7 +500,8 @@ function update(dt) {
       e.slamCd = Math.max(0, e.slamCd - dt);
       if (e.slamT > 0) {
         e.slamT -= dt;
-        if (e.slamT <= 0.42 && e.slamT + dt > 0.42 && d < 150) {
+        // Damage lands at the END of the 0.5s telegraph ring, not the start.
+        if (e.slamT <= 0.08 && e.slamT + dt > 0.08 && d < 150) {
           hurtPlayer(base.dmg, e.x, e.y);
           burst(e.x, e.y + 36, "#c9b183", 30, 220);
         }

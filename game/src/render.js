@@ -943,7 +943,9 @@ export function drawHud(ctx, state) {
   bar(ctx, 34, 52, 228, 15, p.hp / p.maxHp, "#e05a4e");
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 11px Georgia, serif";
-  ctx.fillText(`${Math.ceil(p.hp)} / ${p.maxHp}`, 270, 64);
+  ctx.textAlign = "right";
+  ctx.fillText(`${Math.ceil(p.hp)} / ${p.maxHp}`, 302, 64);
+  ctx.textAlign = "left";
   bar(ctx, 34, 74, 228, 10, p.xp / p.xpNext, "#7fc3d9");
   ctx.fillStyle = "#dfe9f5";
   ctx.font = "13px Georgia, serif";
