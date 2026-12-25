@@ -52,7 +52,7 @@ export const ROUTES = [
   ["lake", "dunes"],
 ];
 
-// Fourteen townsfolk who wander the village, market and harbor lanes so
+// Twenty-two townsfolk who wander the village, market and harbor lanes so
 // the vale reads lived-in; each ambles around a home point on a slow loop.
 export const TOWNSFOLK = [
   { x: 560, y: 1460, color: "#7a9e43" }, { x: 700, y: 1620, color: "#b85d7a" },

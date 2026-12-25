@@ -955,30 +955,31 @@ function bar(ctx, x, y, w, h, frac, color) {
 export function drawHud(ctx, state) {
   const p = state.player;
   const quest = state.quest;
-  panel(ctx, 18, 16, 292, 104);
+  const lite = state.hudMode === 1; // H: lite HUD keeps quest + boss, frees the world
+  panel(ctx, 18, 16, lite ? 236 : 292, lite ? 62 : 104);
   ctx.textAlign = "left";
   ctx.fillStyle = "#fff3c4";
   ctx.font = "bold 17px Georgia, serif";
   ctx.fillText(`Lantern Keeper · Lv ${p.level}`, 34, 42);
-  bar(ctx, 34, 52, 228, 15, p.hp / p.maxHp, "#e05a4e");
+  bar(ctx, 34, 52, lite ? 172 : 228, 15, p.hp / p.maxHp, "#e05a4e");
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 11px Georgia, serif";
   ctx.textAlign = "right";
-  ctx.fillText(`${Math.ceil(p.hp)} / ${p.maxHp}`, 302, 64);
+  ctx.fillText(`${Math.ceil(p.hp)} / ${p.maxHp}`, lite ? 246 : 302, 64);
   ctx.textAlign = "left";
-  bar(ctx, 34, 74, 228, 10, p.xp / p.xpNext, "#7fc3d9");
+  if (!lite) bar(ctx, 34, 74, 228, 10, p.xp / p.xpNext, "#7fc3d9");
   ctx.fillStyle = "#dfe9f5";
   ctx.font = "13px Georgia, serif";
-  ctx.fillText(`🪙 ${p.coins}  ❀ ${p.herbs}  ◆ ${p.crystals}  ✦ ${p.shards ?? 0}/36  🧪 ${p.potions} (Q)`, 34, 106);
+  if (!lite) ctx.fillText(`🪙 ${p.coins}  ❀ ${p.herbs}  ◆ ${p.crystals}  ✦ ${p.shards ?? 0}/36  🧪 ${p.potions} (Q)`, 34, 106);
 
   // Quest tracker with the objective's distance.
-  panel(ctx, VIEW_W - 372, 16, 354, 116);
+  panel(ctx, VIEW_W - 372, 16, 354, lite ? 74 : 116);
   ctx.fillStyle = "#ffd873";
   ctx.font = "bold 15px Georgia, serif";
   ctx.fillText("✦ " + quest.title, VIEW_W - 354, 42);
   ctx.fillStyle = "#e8eef7";
   ctx.font = "13px Georgia, serif";
-  wrapText(ctx, quest.hint, VIEW_W - 354, 64, 320, 17);
+  if (!lite) wrapText(ctx, quest.hint, VIEW_W - 354, 64, 320, 17);
   if (quest.goal > 0) {
     ctx.fillStyle = "#fff3c4";
     ctx.font = "bold 14px Georgia, serif";
@@ -990,20 +991,20 @@ export function drawHud(ctx, state) {
   const d = Math.round(dist(p.x, p.y, target.x, target.y) / 10);
   ctx.fillStyle = "#bcd2ea";
   ctx.font = "12px Georgia, serif";
-  ctx.fillText(`→ ${target.name} · ${d} m`, VIEW_W - 354, 100);
+  ctx.fillText(`→ ${target.name} · ${d} m`, VIEW_W - 354, lite ? 68 : 100);
   const side = (state.sideQuests || []).find((s) => !s.done);
   ctx.fillStyle = "#bfe8ff"; ctx.font = "12px Georgia, serif";
-  ctx.fillText(side ? `${side.title}: ${Math.min(side.count, side.goal)}/${side.goal} · quests ${(state.sideQuests||[]).filter(s=>s.done).length + Math.min(state.questIndex,5)}/10`
+  if (!lite) ctx.fillText(side ? `${side.title}: ${Math.min(side.count, side.goal)}/${side.goal} · quests ${(state.sideQuests||[]).filter(s=>s.done).length + Math.min(state.questIndex,5)}/10`
     : "All 10 quests complete ✦", VIEW_W - 354, 120);
 
-  drawMinimap(ctx, state);
+  if (!lite) drawMinimap(ctx, state);
 
   // Day clock + compact controls, bottom-left.
   const ph = state.dayPhase ?? 0.78;
   const phaseName = ph < 0.12 ? "🌙 Night" : ph < 0.3 ? "🌅 Dawn"
     : ph < 0.62 ? "☀ Day" : ph < 0.88 ? "🌇 Golden hour" : "🌆 Dusk";
-  if (!state.dialogue) panel(ctx, 18, VIEW_H - 64, 356, 46);
-  if (!state.dialogue) {
+  if (!state.dialogue && !lite) panel(ctx, 18, VIEW_H - 64, 356, 46);
+  if (!state.dialogue && !lite) {
     ctx.fillStyle = "#ffd873";
     ctx.font = "bold 14px Georgia, serif";
     ctx.fillText(phaseName, 34, VIEW_H - 36);
@@ -1456,7 +1457,7 @@ export function drawFullMap(ctx, state) {
   ctx.shadowBlur = 0;
   ctx.font = "15px Georgia, serif";
   ctx.fillStyle = "#bcd2ea";
-  ctx.fillText(`Golden dashes: route to ${target.name} · Sail from Lantern Harbor · M closes the map`,
+  ctx.fillText(`Golden dashes: route to ${target.name} · Click a visited landmark to fast-travel · M closes the map`,
     VIEW_W / 2, VIEW_H - 22);
   const cx = VIEW_W - 128;
   const cy = 120;

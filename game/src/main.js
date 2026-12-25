@@ -1,5 +1,13 @@
-// Embervale — The Lantern Coast: game state, input, combat and quests.
-// The world itself lives in config.js / world.js; drawing in render.js.
+// EMBERVALE — The Lantern Coast: a complete open-world quest game.
+// 14 landmarks · 4 settlements · 3 biomes (snow, dune, crystal) · 10 quests
+// (5 main + 5 side) · 4 branching choices · 5 endings · 6 named NPCs +
+// 22 townsfolk · 36 lantern shards · sailboat + lantern cart + road traffic
+// · 43 foes of 5 kinds + Stone Warden boss · day/night cycle · horizon
+// vista lookouts (V) · parchment world map with fast travel (M) · save /
+// continue · synthesized audio. WASD walk, Shift sprint, mouse sword,
+// E talk/sail/drive, Q potion, H HUD, P pause, wheel zoom.
+// Files: config.js world data · world.js terrain · render.js sprites/HUD/
+// maps · vista.js horizon lookouts · main.js state, input, combat, quests.
 
 import {
   VIEW_W, VIEW_H, WORLD_W, WORLD_H, NPCS, QUESTS, ENEMY_TYPES, SPAWNS,
@@ -13,6 +21,7 @@ import {
   drawAmbient, drawHud, drawFullMap, drawTitle, drawVignette,
   drawHarbor, drawBoat, drawLandmarkSigns, drawLighting, drawTownsfolk, townsfolkPos, drawCart,
 } from "./render.js";
+import { LOOKOUTS, nearestLookout, drawHorizonVista } from "./vista.js";
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -34,6 +43,8 @@ const state = {
   choicesMade: {}, choice: null, kindness: 0, ending: null, visited: new Set(),
   paused: false,
   showMap: false,
+  hudMode: 0, // 0 full HUD, 1 lite HUD (H toggles)
+  vista: null, vistaPan: 0, vistaSeen: new Set(),
   questIndex: 0,
   questCount: 0,
   lit: [false, false, false],
@@ -111,6 +122,14 @@ canvas.addEventListener("mousedown", (e) => {
   toCanvas(e);
   mouse.down = true;
   if (state.mode === "title") startGame();
+  else if (state.showMap) {
+    // Parchment map geometry mirrors drawFullMap: click a landmark to travel.
+    const mx = 84, my = 58, mw = VIEW_W - 168, mh = VIEW_H - 132;
+    for (const lm of LANDMARKS) {
+      const lx = mx + (lm.x / WORLD_W) * mw, ly = my + (lm.y / WORLD_H) * mh;
+      if (Math.hypot(mouse.x - lx, mouse.y - ly) < 34) { fastTravelToLandmark(lm); break; }
+    }
+  }
 });
 window.addEventListener("mouseup", () => { mouse.down = false; });
 window.addEventListener("keydown", (e) => {
@@ -119,6 +138,9 @@ window.addEventListener("keydown", (e) => {
   if (state.mode === "title" && (k === "enter" || k === " ")) { startGame(); return; }
   if (k === "p") state.paused = !state.paused;
   if (k === "m") state.showMap = !state.showMap;
+  if (k === "h") { state.hudMode = state.hudMode ? 0 : 1; toast(state.hudMode ? "Lite HUD — H for full HUD" : "Full HUD — H for lite HUD"); }
+  if (k === "v") toggleVistaLookout();
+  if (k === "escape" && state.vista) state.vista = null;
   if (state.ending && k === "enter") { state.ending = null; toast("Free roam: the Lantern Coast is yours"); return; }
   if (state.choice && (k === "1" || k === "2")) { resolveChoice(k === "1"); return; }
   if (k === "e") interact();
@@ -133,8 +155,69 @@ canvas.addEventListener("wheel", (e) => {
 
 function startGame() {
   state.mode = "play";
-  toast("Talk to Mira — sail the boat or drive the Lantern Cart (E)");
+  if (loadGame()) toast("Welcome back, Lantern Keeper — your road is saved");
+  else toast("Talk to Mira — sail the boat or drive the Lantern Cart (E)");
   blip(660, 0.14, "triangle", 0.06);
+}
+
+function toggleVistaLookout() {
+  if (state.vista) { state.vista = null; return; }
+  const near = nearestLookout(state.player);
+  if (near.d > 300) {
+    toast(`Vista lookouts: Windmill Hill, Watchtower, Lighthouse, Frostpeak — stand there, press V`);
+    return;
+  }
+  state.vista = near;
+  state.vistaPan = 0;
+  if (!state.vistaSeen.has(near.id)) {
+    state.vistaSeen.add(near.id);
+    gainXp(25);
+    toast(`✦ Discovery: ${near.name} (${state.vistaSeen.size}/${LOOKOUTS.length} lookouts) +25 XP`);
+  }
+  blip(880, 0.18, "triangle", 0.05);
+}
+
+function fastTravelToLandmark(lm) {
+  // From the parchment map (M): click a visited landmark to ride the
+  // lantern road there. Unvisited places must be reached on foot first.
+  if (!state.visited.has(lm.id)) { toast(`${lm.name} — reach it on foot or by boat first`); return; }
+  state.player.x = lm.x; state.player.y = lm.y + 90;
+  state.boat.aboard = false; state.cart.aboard = false;
+  state.showMap = false;
+  burst(lm.x, lm.y + 60, "#ffd873", 26, 170);
+  toast(`✦ Lantern road to ${lm.name}`);
+  blip(990, 0.16, "triangle", 0.05);
+}
+
+function saveGame() {
+  try {
+    const p = state.player;
+    localStorage.setItem("embervale-save", JSON.stringify({
+      x: p.x, y: p.y, hp: p.hp, maxHp: p.maxHp, level: p.level, xp: p.xp,
+      coins: p.coins, herbs: p.herbs, crystals: p.crystals, shards: p.shards,
+      potions: p.potions, questIndex: state.questIndex, questCount: state.questCount,
+      lit: state.lit, kindness: state.kindness, visited: [...state.visited],
+      vistaSeen: [...state.vistaSeen],
+      side: state.sideQuests.map((q) => ({ count: q.count, done: q.done })),
+    }));
+  } catch { /* private mode: the road goes on without a save */ }
+}
+
+function loadGame() {
+  try {
+    const raw = localStorage.getItem("embervale-save");
+    if (!raw) return false;
+    const d = JSON.parse(raw), p = state.player;
+    Object.assign(p, { x: d.x, y: d.y, hp: d.hp, maxHp: d.maxHp, level: d.level,
+      xp: d.xp, coins: d.coins, herbs: d.herbs, crystals: d.crystals,
+      shards: d.shards, potions: d.potions });
+    state.questIndex = d.questIndex; state.questCount = d.questCount;
+    state.lit = d.lit; state.kindness = d.kindness || 0;
+    state.visited = new Set(d.visited || []);
+    state.vistaSeen = new Set(d.vistaSeen || []);
+    (d.side || []).forEach((q, i) => { if (state.sideQuests[i]) Object.assign(state.sideQuests[i], q); });
+    return true;
+  } catch { return false; }
 }
 
 function toast(text) {
@@ -232,6 +315,7 @@ function wakeBoss() {
 }
 
 function gainXp(amount) {
+  queueMicrotask(saveGame);
   const p = state.player;
   p.xp += amount;
   while (p.xp >= p.xpNext) {
@@ -440,6 +524,13 @@ function blocked(x, y) {
 }
 
 function update(dt) {
+  if (state.vista) {
+    state.t += dt;
+    if (keys.has("arrowleft") || keys.has("a")) state.vistaPan -= 190 * dt;
+    if (keys.has("arrowright") || keys.has("d")) state.vistaPan += 190 * dt;
+    state.vistaPan = clamp(state.vistaPan, -260, 260);
+    return;
+  }
   state.t += dt;
   state.dayPhase = (state.dayPhase + dt / 360) % 1;
   if (state.toastT > 0) state.toastT -= dt;
@@ -778,6 +869,7 @@ function draw() {
     ctx.fill();
   }
 
+  if (state.vista) { drawHorizonVista(ctx, state); drawHud(ctx, state); return; }
   drawLighting(ctx, state, cam, state.zoom);
   if (state.mode === "title") drawTitle(ctx, state);
   else if (state.showMap) drawFullMap(ctx, state);
@@ -801,7 +893,21 @@ function stageShot(name) {
   }
   state.mode = "play";
   state.t = 8.2;
-  if (name === "harbor") {
+  state.hudMode = 1; // lite HUD: quest + boss stay, the world gets the frame
+  state.player.xp = 34; state.player.xpNext = 60;
+  if (name === "vista") {
+    // Horizon lookout over the whole vale: peaks, shrine, windmill,
+    // harbor and lighthouse on one golden route — the cover frame.
+    state.zoom = 1;
+    p.x = 1500; p.y = 1050; p.level = 4; p.hp = 128; p.maxHp = 148;
+    p.coins = 164; p.herbs = 4; p.crystals = 3; p.shards = 14; p.potions = 3;
+    state.questIndex = 3; state.questCount = 1;
+    state.lit = [true, false, false];
+    state.sideQuests[0].count = 6;
+    state.vista = { id: "windmill", name: "Windmill Hill Lookout" };
+    state.vistaPan = -40;
+    state.vistaSeen = new Set(["windmill", "lighthouse"]);
+  } else if (name === "harbor") {
     // Aboard the Lantern Boat, sailing east past pier, harbor and lighthouse.
     state.zoom = 0.8;
     state.boat.aboard = true;
@@ -820,6 +926,7 @@ function stageShot(name) {
     p.shards = 9;
     state.questIndex = 2;
     state.questCount = 2;
+    state.sideQuests[0].count = 4;
     toast("⛵ Sailing the Lantern Coast — E to dock");
     for (let i = 0; i < 26; i++) {
       state.particles.push({
@@ -844,7 +951,7 @@ function stageShot(name) {
   } else if (name === "combat") {
     // Zoomed out: Windmill Hill left, the shrine and Stone Warden right,
     // the keeper mid-swing against thornwolves between them.
-    state.zoom = 0.72;
+    state.zoom = 0.84;
     p.x = 2076;
     p.y = 984;
     p.aim = -0.18;
@@ -860,6 +967,9 @@ function stageShot(name) {
     p.potions = 3;
     state.questIndex = 4;
     state.questCount = 0;
+    state.sideQuests[0].count = 8; state.sideQuests[0].done = true;
+    state.sideQuests[1].count = 3;
+    p.shards = 23;
     state.lit = [true, true, true];
     const boss = state.enemies.find((e) => e.kind === "golem");
     boss.x = 2348;
@@ -916,16 +1026,18 @@ function stageShot(name) {
     state.questIndex = 3;
     state.questCount = 1;
     state.lit = [true, false, false];
+    state.visited = new Set(["village", "harbor", "market", "grove", "windmill", "lighthouse"]);
+    p.level = 4; p.shards = 14;
     state.showMap = true;
   }
   update(0.016);
   // update() advances the clock a hair; pin the staged light again.
   // Varied light per frame: night harbor, golden village, noon boss.
-  state.dayPhase = name === "harbor" ? 0.95 : name === "combat" ? 0.5 : 0.78;
+  state.dayPhase = name === "harbor" ? 0.95 : name === "combat" ? 0.62 : 0.78;
   if (name === "harbor") state.toastT = 4.2;
 }
 
-window.__embervale = { state, interact, resolveChoice, computeEnding, sideProgress, questProgress };
+window.__embervale = { state, interact, resolveChoice, computeEnding, sideProgress, questProgress, toggleVistaLookout, fastTravelToLandmark, saveGame, loadGame };
 const shot = new URLSearchParams(location.search).get("shot");
 if (shot) stageShot(shot);
 
