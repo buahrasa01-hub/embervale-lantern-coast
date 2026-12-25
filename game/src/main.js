@@ -71,8 +71,12 @@ function spawnEnemies() {
   for (const [kind, where, count, spread] of SPAWNS) {
     const c = landmark(where);
     for (let i = 0; i < count; i++) {
-      const x = clamp(c.x + (rng() - 0.5) * spread * 2, 80, WORLD_W - 80);
-      const y = clamp(c.y + (rng() - 0.5) * spread * 1.5, 80, WORLD_H - 200);
+      let x = clamp(c.x + (rng() - 0.5) * spread * 2, 80, WORLD_W - 80);
+      let y = clamp(c.y + (rng() - 0.5) * spread * 1.5, 80, WORLD_H - 200);
+      for (let tries = 0; tries < 24 && blocked(x, y); tries++) {
+        x = clamp(c.x + (rng() - 0.5) * spread * 2, 80, WORLD_W - 80);
+        y = clamp(c.y + (rng() - 0.5) * spread * 1.5, 80, WORLD_H - 200);
+      }
       const base = ENEMY_TYPES[kind];
       state.enemies.push({
         kind, x, y, homeX: x, homeY: y,
@@ -133,6 +137,7 @@ canvas.addEventListener("mousedown", (e) => {
 });
 window.addEventListener("mouseup", () => { mouse.down = false; });
 window.addEventListener("keydown", (e) => {
+  if (e.repeat) return;
   const k = e.key.toLowerCase();
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
   if (state.mode === "title" && (k === "enter" || k === " ")) { startGame(); return; }
@@ -148,6 +153,7 @@ window.addEventListener("keydown", (e) => {
   keys.add(k);
 });
 window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+window.addEventListener("blur", () => { keys.clear(); mouse.down = false; });
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   state.zoom = clamp(state.zoom * (e.deltaY < 0 ? 1.09 : 0.92), 0.72, 1.3);
@@ -265,7 +271,10 @@ function questProgress(kind) {
       if (state.questCount >= next.goal) questProgress("lantern");
     } else if (next.kind === "boss") {
       const boss = state.enemies.find((e) => e.kind === "golem");
-      if (boss && boss.hp <= 0) questProgress("boss");
+      if (boss && boss.hp <= 0) {
+        questProgress("boss");
+        if (state.pendingEnding) { state.pendingEnding = false; state.ending = computeEnding(); }
+      }
     }
   } else {
     toast(`${q.title}: ${state.questCount} / ${q.goal}`);
@@ -473,8 +482,13 @@ function killEnemy(e) {
   if (e.kind === "frostimp" || e.kind === "scorpion") sideProgress("biomefoe");
   if (e.kind === "golem") {
     burst(e.x, e.y - 40, "#ffd873", 90, 300);
-    questProgress("boss");
-    state.ending = computeEnding();
+    if (state.quest.kind === "boss" || state.quest.kind === "done") {
+      questProgress("boss");
+      state.ending = computeEnding();
+    } else {
+      state.pendingEnding = true; // felled early: ending waits for its quest
+      toast("The Stone Warden falls — the shrine lanterns still call");
+    }
   }
   // Gentle respawn far from the player keeps the vale alive (not the boss).
   if (e.kind !== "golem") {
@@ -494,8 +508,9 @@ function hurtPlayer(dmg, fromX, fromY) {
   burst(p.x, p.y - 14, "#e05a4e", 12, 140);
   blip(160, 0.16, "square", 0.045);
   const a = Math.atan2(p.y - fromY, p.x - fromX);
-  p.x += Math.cos(a) * 30;
-  p.y += Math.sin(a) * 30;
+  const kx = p.x + Math.cos(a) * 30, ky = p.y + Math.sin(a) * 30;
+  if (!blocked(kx, p.y) || state.boat.aboard) p.x = kx;
+  if (!blocked(p.x, ky) || state.boat.aboard) p.y = ky;
   if (p.hp <= 0) {
     p.hp = p.maxHp;
     p.coins = Math.max(0, p.coins - 15);

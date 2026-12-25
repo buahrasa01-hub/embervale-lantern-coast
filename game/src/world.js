@@ -413,20 +413,24 @@ export function makePickups() {
   }
   // 36 lantern shards: two per landmark (28) + eight in the snow/dune biomes,
   // each worth coin and a point of light in the HUD counter.
-  for (const l of LANDMARKS) {
-    for (let i = 0; i < 2; i++) {
-      pickups.push({
-        kind: "shard",
-        x: l.x + (rng() - 0.5) * 520,
-        y: l.y + (rng() - 0.5) * 380,
-        taken: false,
-      });
+  const onLand = (x, y) => {
+    if (x < 70 || y < 80 || x > 3330 || y > 2260 || x > 3140) return false;
+    const dx = (x - lake.x) / 320, dy = (y - lake.y) / 205;
+    return dx * dx + dy * dy >= 1;
+  };
+  const shardAt = (cx, cy, spreadX, spreadY) => {
+    let x = cx, y = cy;
+    for (let tries = 0; tries < 40; tries++) {
+      x = cx + (rng() - 0.5) * spreadX;
+      y = cy + (rng() - 0.5) * spreadY;
+      if (onLand(x, y)) break;
+      x = cx + (x - cx) * 0.4; y = cy + (y - cy) * 0.4; // pull toward the landmark
+      if (onLand(x, y)) break;
     }
-  }
-  for (const [cx, cy] of [[2520, 300], [2720, 1980], [2900, 520], [420, 760]]) {
-    for (let i = 0; i < 2; i++) {
-      pickups.push({ kind: "shard", x: cx + (rng() - 0.5) * 700, y: cy + (rng() - 0.5) * 480, taken: false });
-    }
-  }
+    pickups.push({ kind: "shard", x, y, taken: false });
+  };
+  for (const l of LANDMARKS) for (let i = 0; i < 2; i++) shardAt(l.x, l.y, 520, 380);
+  for (const [cx, cy] of [[2520, 300], [2720, 1980], [2900, 520], [420, 760]])
+    for (let i = 0; i < 2; i++) shardAt(cx, cy, 700, 480);
   return pickups;
 }

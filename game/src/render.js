@@ -840,11 +840,11 @@ export function drawEnemy(ctx, e, t) {
     ctx.arc(e.x - 68, e.y + 28, 19, 0, TAU);
     ctx.arc(e.x + 70, e.y + 28 - slam * 86, 21, 0, TAU);
     ctx.fill();
-    if (e.slamT > 0.42) {
+    if (e.slamT > 0) { // telegraph ring for the whole wind-up
       ctx.strokeStyle = "rgba(255,190,90,0.8)";
       ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.ellipse(e.x, e.y + 34, 120, 40, 0, 0, TAU);
+      ctx.ellipse(e.x, e.y + 34, 150, 50, 0, 0, TAU);
       ctx.stroke();
     }
   }

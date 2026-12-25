@@ -12,7 +12,7 @@ You are the red-cloaked Lantern Keeper of Embervale, a 3400×2500 vale of
 village, harbor, windmill, lighthouse, shrine and crystal cave joined by
 dashed route roads — crossed on foot, or by sailing the Lantern Boat from
 Lantern Harbor's pier along the coast past the Ember Lighthouse.
-The coast lanterns are fading; a ten quests (5 main + 5 side) lead from gathering
+The coast lanterns are fading; ten quests (5 main + 5 side) lead from gathering
 sunherbs for Mira the Herbalist, through thornwolf packs on the windmill
 route and lake crystals, to lighting the three shrine lanterns and facing
 the Stone Warden golem.
@@ -31,7 +31,7 @@ Open `game/index.html` in a desktop browser — no build step, no network.
 
 Systems: scrolling zoomable camera over a hand-painted canvas world at
 golden hour, with a slow day/night cycle (lanterns take over after dusk),
-long evening shadows, a rideable sailboat with a foam wake, 4 named NPCs
+long evening shadows, a rideable sailboat with a foam wake, 6 named NPCs
 with portrait dialogue, 22 wandering townsfolk, traffic carts on 6 roads, 36 collectible lantern
 shards, 10 quests (5 main + 5 side) with rewards, 4 choices and 5 endings,
 slime / thornwolf / wraith / frost imp / ember scorpion enemies across snow,
