@@ -1399,7 +1399,7 @@ export function drawFullMap(ctx, state) {
   ctx.fillStyle = "rgba(74,56,32,0.78)";
   ctx.font = "italic bold 21px Georgia, serif";
   ctx.fillText("T h e   T h o r n w o o d", sx(820), sy(430));
-  ctx.fillText("Crystal Highlands", sx(2980), sy(250));
+  ctx.fillText("Crystal Highlands", sx(2960), sy(980));
   ctx.fillText("W i n d m i l l   F i e l d s", sx(1560), sy(1420));
   ctx.fillText("F r o s t p e a k   S n o w f i e l d s", sx(2580), sy(150));
   ctx.fillText("E m b e r   D u n e s", sx(2780), sy(1720));
